@@ -177,9 +177,9 @@ static void handle_key(unsigned int code, int value)
         want_left = 1; break;
     case KEY_RIGHT: case BTN_DPAD_RIGHT:
         want_right = 1; break;
-    case KEY_ENTER: case KEY_SPACE: case BTN_SOUTH: case BTN_A:
+    case KEY_ENTER: case KEY_SPACE: case BTN_SOUTH:
         want_a = 1; break;
-    case KEY_ESC: case BTN_START: case BTN_EAST: case BTN_B:
+    case KEY_ESC: case BTN_START: case BTN_EAST:
         want_start = 1; break;
     default: break;
     }

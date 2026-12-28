@@ -74,7 +74,7 @@ static void handle_key(unsigned int code, int value)
     switch (code) {
     case KEY_W: case KEY_UP: case BTN_DPAD_UP: up = 1; break;
     case KEY_S: case KEY_DOWN: case BTN_DPAD_DOWN: down = 1; break;
-    case KEY_ESC: case BTN_START: case BTN_EAST: case BTN_B: exit_req = 1; break;
+    case KEY_ESC: case BTN_START: case BTN_EAST: exit_req = 1; break;
     default: break;
     }
 }

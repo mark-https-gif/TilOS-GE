@@ -1,8 +1,57 @@
 #!/bin/busybox sh
-# TilOS Gaming Edition - запуск игры из /games
+# TilOS Gaming Edition - запуск игры из /games с проверкой лицензии.
+#
+# Лицензия: файл рядом с игрой с тем же именем и расширением .lic
+# (например, /games/TilOS Pong.lic). Внутри — 16 шестнадцатеричных цифр
+# (0-9, a-f), все разные (ровно по одной каждой) — это число в hex.
+# Игра запускается, только если число делится на 16.
+# В hex число делится на 16 тогда и только тогда, когда последняя цифра — 0.
+#
 # Использование: tilos-launch <путь_к_игре>
+
 g="$1"
 [ -f "$g" ] || { echo "tilos-launch: файл не найден: $g"; exit 1; }
+
+check_license() {
+    game="$1"
+    base="${game%.*}"
+    lic="$base.lic"
+    [ -f "$lic" ] || lic="${game}.lic"
+    if [ ! -f "$lic" ]; then
+        echo "TILOS LICENSE: файл лицензии не найден ($lic)"
+        return 1
+    fi
+
+    # только hex-цифры из файла, в нижнем регистре
+    num=$(tr -cd '0-9a-fA-F' < "$lic" | tr 'A-F' 'a-f')
+    len=${#num}
+    if [ "$len" -ne 16 ]; then
+        echo "TILOS LICENSE: нужно 16 цифр, найдено $len"
+        return 1
+    fi
+
+    # все 16 цифр должны быть разными
+    unique=$(echo "$num" | fold -w1 | sort -u | wc -l | tr -d ' ')
+    if [ "$unique" -ne 16 ]; then
+        echo "TILOS LICENSE: цифры должны быть разными (уникальных $unique)"
+        return 1
+    fi
+
+    # число (hex) делится на 16  =>  последняя цифра 0
+    last=$(echo "$num" | tail -c 2)
+    if [ "$last" != "0" ]; then
+        echo "TILOS LICENSE: номер не делится на 16 — запуск запрещён"
+        return 1
+    fi
+
+    echo "TILOS LICENSE: OK ($num)"
+    return 0
+}
+
+if ! check_license "$g"; then
+    sleep 3
+    exit 1
+fi
 
 case "$g" in
     *.iso|*.ISO|*.bin|*.BIN|*.cue|*.CUE|*.img|*.IMG)
