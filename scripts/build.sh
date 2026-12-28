@@ -85,6 +85,13 @@ for a in sh mount sleep echo cat ls mkdir mknod chmod dmesg; do
 done
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-pad-daemon" "$ROOT/overlay/src/tilos-pad-daemon.c"
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-splash" "$ROOT/overlay/src/tilos-splash.c"
+gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-ui" "$ROOT/overlay/src/tilos-ui.c"
+gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-pong" "$ROOT/overlay/src/tilos-pong.c"
+cp "$ROOT/overlay/scripts/tilos-launch" "$INITDIR/usr/bin/tilos-launch"
+cp "$ROOT/overlay/scripts/tilos-emu" "$INITDIR/usr/bin/tilos-emu"
+chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu"
+mkdir -p "$INITDIR/games"
+cp "$ROOT/overlay/games/"* "$INITDIR/games/"
 cp "$ROOT/overlay/initramfs/init" "$INITDIR/init"
 chmod +x "$INITDIR/init"
 
@@ -134,7 +141,7 @@ cp "$OUT/vmlinuz" "$MEM/boot/vmlinuz"
 cp "$OUT/initrd.img" "$MEM/boot/initrd.img"
 tar --format=ustar -cf "$WORK/memdisk.tar" -C "$MEM" boot
 
-MODS="${GRUB_MODULES:-all_video gfxterm gfxmenu png part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true font minicmd echo memdisk tar linux initrd}"
+MODS="${GRUB_MODULES:-all_video gfxterm gfxmenu png part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true font minicmd echo memdisk tar linux}"
 ./grub-mkimage -O x86_64-efi -o "$OUT/grubx64.efi" \
     -p "(memdisk)/boot/grub" -m "$WORK/memdisk.tar" -d "$PWD/grub-core" $MODS
 

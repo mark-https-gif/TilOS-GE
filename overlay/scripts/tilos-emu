@@ -1,0 +1,13 @@
+#!/bin/busybox sh
+# TilOS Emulator - запуск образов игр (ISO/BIN/CUE) из /games
+# Эмулятор (RetroArch / ядра) появится в следующей сборке; пока сообщение.
+echo ""
+echo "  TilOS Gaming Edition: game image support"
+echo "  -----------------------------------------"
+echo "  Image: $1"
+echo ""
+echo "  The RetroArch emulator cores are not bundled in this build yet."
+echo "  Use .tilos / .sh games (for example: TilOS Pong) or wait for next build."
+echo ""
+sleep 3
+exit 0

@@ -1,0 +1,20 @@
+#!/bin/busybox sh
+# TilOS Gaming Edition - запуск игры из /games
+# Использование: tilos-launch <путь_к_игре>
+g="$1"
+[ -f "$g" ] || { echo "tilos-launch: файл не найден: $g"; exit 1; }
+
+case "$g" in
+    *.iso|*.ISO|*.bin|*.BIN|*.cue|*.CUE|*.img|*.IMG)
+        exec /usr/bin/tilos-emu "$g"
+        ;;
+    *.tilos|*.TILOS|*.sh|*.SH)
+        exec sh "$g"
+        ;;
+    *)
+        if [ -x "$g" ]; then
+            exec "$g"
+        fi
+        exec sh "$g"
+        ;;
+esac
