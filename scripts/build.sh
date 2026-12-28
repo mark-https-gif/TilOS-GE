@@ -131,14 +131,23 @@ cp -n /etc/ssl/certs/ca-certificates.crt "$INITDIR/etc/ssl/certs/" 2>/dev/null |
 # --- прошивки Wi-Fi ---
 if [ -d /lib/firmware ]; then
     DST="$INITDIR/lib/firmware"
-    mkdir -p "$DST"
+    mkdir -p "$DST/mediatek"
     cp -n /lib/firmware/regulatory.db* "$DST"/ 2>/dev/null || true
-    cp -n /lib/firmware/iwlwifi-*.ucode "$DST"/ 2>/dev/null || true
-    for p in rtw88 rtw89 rtlwifi rtl_nic rtl_bt mediatek mt76 ath9k_htc ath10k mrvl intel iwlwifi; do
+    # Intel Wi-Fi: AX200/AX210/AX211/BE200 и т.п.
+    for pat in iwlwifi-cc-a0 iwlwifi-so-a0 iwlwifi-ty-a0 iwlwifi-gl iwlwifi-bz iwlwifi-sc; do
+        cp -n /lib/firmware/"$pat"*.ucode "$DST"/ 2>/dev/null || true
+    done
+    # Realtek / Atheros USB и PCI
+    for p in rtw88 rtw89 rtlwifi rtl_nic rtl_bt ath9k_htc; do
         if [ -e "/lib/firmware/$p" ]; then
             cp -rn "/lib/firmware/$p" "$DST/" 2>/dev/null || true
         fi
     done
+    # MediaTek MT76xx/MT79xx
+    cp -n /lib/firmware/mediatek/mt76* "$DST"/mediatek/ 2>/dev/null || true
+    cp -n /lib/firmware/mediatek/mt79* "$DST"/mediatek/ 2>/dev/null || true
+    cp -n /lib/firmware/mediatek/WIFI_RAM_CODE* "$DST"/mediatek/ 2>/dev/null || true
+    cp -n /lib/firmware/mediatek/WIFI_MT* "$DST"/mediatek/ 2>/dev/null || true
     du -sh "$DST" 2>/dev/null || true
 else
     echo "WARN: /lib/firmware not found on runner"
