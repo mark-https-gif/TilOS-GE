@@ -30,13 +30,6 @@ check_license() {
         return 1
     fi
 
-    # все 16 цифр должны быть разными
-    unique=$(echo "$num" | fold -w1 | sort -u | wc -l | tr -d ' ')
-    if [ "$unique" -ne 16 ]; then
-        echo "TILOS LICENSE: цифры должны быть разными (уникальных $unique)"
-        return 1
-    fi
-
     # число (hex) делится на 16  =>  последняя цифра 0
     last=$(echo "$num" | tail -c 2)
     if [ "$last" != "0" ]; then
