@@ -26,7 +26,8 @@ fi
 if [ ! -f "$GRUB_TAR" ]; then
     GRUB_TAR="$WORK/grub-$GRUB_VER.tar.gz"
     if [ ! -f "$GRUB_TAR" ]; then
-        curl -fsSL -o "$GRUB_TAR" "$SRC_BASE/grub-$GRUB_VER.tar.gz" || \
+        GRUB_ASSET="grub-${GRUB_VER//~/.}.tar.gz"
+        curl -fsSL -o "$GRUB_TAR" "$SRC_BASE/$GRUB_ASSET" || \
         curl -fsSL -o "$GRUB_TAR" "https://ftp.gnu.org/gnu/grub/grub-$GRUB_VER.tar.gz"
     fi
 fi
