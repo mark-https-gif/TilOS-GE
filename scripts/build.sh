@@ -201,9 +201,10 @@ sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$OUT/grubx64.s
 
 # ---------------------------------------------------------------- ESP + ISO
 echo "== ESP image =="
+echo "sizes: initrd=$(du -h "$OUT/initrd.img" | cut -f1) grubx64=$(du -h "$OUT/grubx64.signed.efi" | cut -f1)"
 ESP="$OUT/esp.img"
 rm -f "$ESP"
-truncate -s 64M "$ESP"
+truncate -s 512M "$ESP"
 mkfs.vfat -F 32 -n TILOS_ESP "$ESP" >/dev/null
 mmd -i "$ESP" ::/EFI ::/EFI/BOOT
 SHIM="$(ls /usr/lib/shim/shimx64.efi.signed /usr/lib/shim/shimx64.efi.signed.latest /usr/lib/shim/shimx64.efi 2>/dev/null | head -1 || true)"
