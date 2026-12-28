@@ -116,6 +116,10 @@ static void load_games(void)
         if (de->d_name[0] == '.') continue;
         if (strncasecmp(de->d_name, "readme", 6) == 0) continue;
         if (strcasecmp(de->d_name, "saves") == 0) continue;
+        {
+            size_t l = strlen(de->d_name);
+            if (l > 4 && strcasecmp(de->d_name + l - 4, ".lic") == 0) continue;
+        }
         snprintf(games[game_count], sizeof(games[0]), "/games/%s", de->d_name);
         game_count++;
     }
