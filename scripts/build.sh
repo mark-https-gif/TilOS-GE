@@ -62,7 +62,7 @@ cd "$WORK/linux-$LINUX_VER"
 echo "== patch kernel: TilOS panic BSOD + QR =="
 cp "$ROOT/patches/linux/kernel/tilos_panic.c" kernel/
 cp "$ROOT/patches/linux/kernel/tilos_panic_assets.h" kernel/
-grep -q "tilos_panic.o" kernel/Makefile || sed -i '/panic\.o/a obj-y += tilos_panic.o' kernel/Makefile
+grep -q "tilos_panic.o" kernel/Makefile || printf '\nobj-y += tilos_panic.o\n' >> kernel/Makefile
 
 echo "== kernel config =="
 make x86_64_defconfig >/dev/null
