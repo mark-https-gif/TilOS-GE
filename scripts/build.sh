@@ -1,0 +1,155 @@
+# TilOS Gaming Edition
+# Build: GRUB (UEFI) + Linux 7.4 (TilOS patch) + initramfs -> signed ESP + ISO
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WORK="${WORK:-$ROOT/_work}"
+OUT="$WORK/out"
+NPROC="$(nproc 2>/dev/null || echo 2)"
+LINUX_VER="${LINUX_VER:-7.4}"
+GRUB_VER="${GRUB_VER:-2.12~rc1}"
+LINUX_TAR="${LINUX_TAR:-$ROOT/linux-$LINUX_VER.tar.xz}"
+GRUB_TAR="${GRUB_TAR:-$ROOT/grub-$GRUB_VER.tar.gz}"
+VMLINUZ_CMDLINE_FILE="$ROOT/overlay/boot/grub/grub.cfg"
+
+mkdir -p "$WORK" "$OUT"
+
+if [ ! -f "$LINUX_TAR" ]; then
+    LINUX_TAR="$WORK/linux-$LINUX_VER.tar.xz"
+    [ -f "$LINUX_TAR" ] || curl -fsSL -o "$LINUX_TAR" \
+        "https://cdn.kernel.org/pub/linux/kernel/v${LINUX_VER%%.*}.x/linux-$LINUX_VER.tar.xz"
+fi
+if [ ! -f "$GRUB_TAR" ]; then
+    GRUB_TAR="$WORK/grub-$GRUB_VER.tar.gz"
+    [ -f "$GRUB_TAR" ] || curl -fsSL -o "$GRUB_TAR" \
+        "https://ftp.gnu.org/gnu/grub/grub-$GRUB_VER.tar.gz"
+fi
+
+# ---------------------------------------------------------------- GRUB (UEFI)
+if [ ! -x "$WORK/grub-$GRUB_VER/grub-mkimage" ]; then
+    echo "== extract grub =="
+    tar -xf "$GRUB_TAR" -C "$WORK"
+    cd "$WORK/grub-$GRUB_VER"
+    echo "== configure grub =="
+    ./configure --with-platform=efi --target=x86_64 --disable-werror --disable-nls
+    echo "== build grub =="
+    make -j"$NPROC"
+fi
+
+# ---------------------------------------------------------------- Linux kernel
+if [ ! -d "$WORK/linux-$LINUX_VER" ]; then
+    echo "== extract linux =="
+    tar -xf "$LINUX_TAR" -C "$WORK"
+fi
+cd "$WORK/linux-$LINUX_VER"
+echo "== patch kernel: TilOS panic BSOD + QR =="
+cp "$ROOT/patches/linux/kernel/tilos_panic.c" kernel/
+cp "$ROOT/patches/linux/kernel/tilos_panic_assets.h" kernel/
+grep -q "tilos_panic.o" kernel/Makefile || sed -i '/panic\.o/a obj-y += tilos_panic.o' kernel/Makefile
+
+echo "== kernel config =="
+make x86_64_defconfig >/dev/null
+if [ -f scripts/kconfig/merge_config.sh ]; then
+    bash scripts/kconfig/merge_config.sh -m .config "$ROOT/configs/kernel.config" >/dev/null || true
+fi
+make olddefconfig >/dev/null
+echo "== build kernel =="
+make -j"$NPROC" bzImage
+cp arch/x86/boot/bzImage "$OUT/vmlinuz"
+
+# ---------------------------------------------------------------- initramfs
+echo "== initramfs =="
+INITDIR="$WORK/initramfs"
+rm -rf "$INITDIR"
+mkdir -p "$INITDIR"/{bin,proc,sys,dev,usr/bin,usr/share/tilos}
+cp /bin/busybox "$INITDIR/bin/busybox" 2>/dev/null || cp "$(command -v busybox)" "$INITDIR/bin/busybox"
+for a in sh mount sleep echo cat ls mkdir mknod chmod dmesg; do
+    ln -sf busybox "$INITDIR/bin/$a"
+done
+gcc -O2 -static -o "$INITDIR/usr/bin/tilos-pad-daemon" "$ROOT/overlay/src/tilos-pad-daemon.c"
+gcc -O2 -static -o "$INITDIR/usr/bin/tilos-splash" "$ROOT/overlay/src/tilos-splash.c"
+cp "$ROOT/overlay/initramfs/init" "$INITDIR/init"
+chmod +x "$INITDIR/init"
+
+python3 - "$ROOT/branding/background.png" "$INITDIR/usr/share/tilos/logo.rgb" <<'PY'
+import sys
+from PIL import Image
+img = Image.open(sys.argv[1]).convert("RGB").resize((1920, 1080))
+raw = bytearray()
+for r, g, b in img.getdata():
+    raw += bytes((r, g, b, 0))
+open(sys.argv[2], "wb").write(raw)
+print("logo.rgb:", len(raw), "bytes")
+PY
+
+(cd "$INITDIR" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "$OUT/initrd.img")
+
+# ---------------------------------------------------------------- Secure Boot keys
+KEYDIR="${MOK_DIR:-$ROOT/keys}"
+mkdir -p "$KEYDIR"
+if [ ! -f "$KEYDIR/MOK.key" ] || [ ! -f "$KEYDIR/MOK.crt" ]; then
+    echo "== generate MOK keypair =="
+    openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+        -keyout "$KEYDIR/MOK.key" -out "$KEYDIR/MOK.crt" \
+        -subj "/CN=TilOS Gaming Edition Secure Boot/" \
+        -addext "basicConstraints=critical,CA:FALSE" \
+        -addext "keyUsage=critical,digitalSignature" \
+        -addext "extendedKeyUsage=codeSigning" >/dev/null 2>&1
+fi
+openssl x509 -in "$KEYDIR/MOK.crt" -outform DER -out "$OUT/MOK.cer"
+
+# подпись ядра (EFI stub)
+SIGNED_VMLINUZ="$OUT/vmlinuz.signed"
+sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$SIGNED_VMLINUZ" "$OUT/vmlinuz"
+mv "$SIGNED_VMLINUZ" "$OUT/vmlinuz"
+
+# ---------------------------------------------------------------- GRUB EFI (memdisk)
+echo "== grub standalone image =="
+cd "$WORK/grub-$GRUB_VER"
+MEM="$WORK/memdisk"
+rm -rf "$MEM"
+mkdir -p "$MEM/boot/grub/themes/tilos-ge" "$MEM/boot/grub/fonts" "$MEM/boot"
+cp "$ROOT/overlay/boot/grub/grub.cfg" "$MEM/boot/grub/grub.cfg"
+cp "$ROOT/overlay/boot/grub/themes/tilos-ge/"* "$MEM/boot/grub/themes/tilos-ge/"
+cp /usr/share/grub/unicode.pf2 "$MEM/boot/grub/fonts/unicode.pf2" 2>/dev/null || \
+    find /usr/share/grub -name 'unicode.pf2' -exec cp {} "$MEM/boot/grub/fonts/unicode.pf2" \; -quit
+cp "$OUT/vmlinuz" "$MEM/boot/vmlinuz"
+cp "$OUT/initrd.img" "$MEM/boot/initrd.img"
+tar --format=ustar -cf "$WORK/memdisk.tar" -C "$MEM" boot
+
+MODS="${GRUB_MODULES:-all_video gfxterm png part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true loadfont minicmd echo memdisk tar}"
+./grub-mkimage -O x86_64-efi -o "$OUT/grubx64.efi" \
+    -p "(memdisk)/boot/grub" -m "$WORK/memdisk.tar" -d "$PWD/grub-core" $MODS
+
+sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$OUT/grubx64.signed.efi" "$OUT/grubx64.efi"
+
+# ---------------------------------------------------------------- ESP + ISO
+echo "== ESP image =="
+ESP="$OUT/esp.img"
+rm -f "$ESP"
+truncate -s 64M "$ESP"
+mkfs.vfat -F 32 -n TILOS_ESP "$ESP" >/dev/null
+mmd -i "$ESP" ::/EFI ::/EFI/BOOT
+SHIM="$(ls /usr/lib/shim/shimx64.efi.signed 2>/dev/null | head -1 || true)"
+MMX="$(ls /usr/lib/shim/mmx64.efi.signed 2>/dev/null | head -1 || true)"
+if [ -n "$SHIM" ]; then
+    mcopy -i "$ESP" "$SHIM" ::/EFI/BOOT/BOOTX64.EFI
+    [ -n "$MMX" ] && mcopy -i "$ESP" "$MMX" ::/EFI/BOOT/mmx64.efi
+    mcopy -i "$ESP" "$OUT/grubx64.signed.efi" ::/EFI/BOOT/grubx64.efi
+else
+    mcopy -i "$ESP" "$OUT/grubx64.signed.efi" ::/EFI/BOOT/BOOTX64.EFI
+fi
+# ключ для MOK-регистрации кладём на ESP
+mcopy -i "$ESP" "$OUT/MOK.cer" ::/MOK.cer
+
+echo "== ISO =="
+ISODIR="$WORK/iso"
+rm -rf "$ISODIR"
+mkdir -p "$ISODIR"
+cp "$ESP" "$ISODIR/efi.img"
+cp "$OUT/MOK.cer" "$ISODIR/MOK.cer"
+xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -R -J -V "TILOS_GE" \
+    -e efi.img -no-emul-boot -o "$OUT/TilOS-GE.iso" "$ISODIR" >/dev/null
+
+echo "== DONE =="
+ls -l "$OUT"

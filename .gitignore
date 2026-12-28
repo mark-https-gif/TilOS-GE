@@ -1,0 +1,8 @@
+_work/
+keys/
+*.iso
+*.img
+linux-*.tar.xz
+grub-*.tar.gz
+__pycache__/
+*.pyc

@@ -1,0 +1,29 @@
+#!/bin/busybox sh
+# TilOS Gaming Edition — initramfs init
+/bin/busybox --install -s /bin 2>/dev/null
+
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /dev/input /dev/tty
+mount -t devpts devpts /dev/pts 2>/dev/null
+
+# тишина в консоли (строки ядра не показываем)
+echo 0 > /proc/sys/kernel/printk 2>/dev/null
+dmesg -n 1 2>/dev/null
+
+# логотип на VT1 (фреймбуфер)
+if [ -e /dev/fb0 ] && [ -x /usr/bin/tilos-splash ]; then
+    /usr/bin/tilos-splash /usr/share/tilos/logo.rgb >/dev/null 2>&1
+fi
+
+# демон секретных комбинаций на геймпаде:
+# Home + A, затем 3x Home — отладочная консоль (VT2); повтор — назад к логотипу (VT1)
+if [ -x /usr/bin/tilos-pad-daemon ]; then
+    /usr/bin/tilos-pad-daemon >/dev/null 2>&1 &
+fi
+
+# ждём (здесь позже стартует оболочка консоли/игры)
+while true; do
+    sleep 3600
+done

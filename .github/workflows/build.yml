@@ -1,0 +1,61 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bison flex libssl-dev libelf-dev bc cpio gzip xz-utils \
+            xorriso mtools dosfstools grub-common sbsigntool shim-signed busybox-static \
+            pkg-config autoconf automake autopoint gettext texinfo help2man libncurses-dev \
+            python3 python3-pil python3-qrcode fonts-dejavu-core openssl
+
+      - name: Generate branding assets
+        run: |
+          python3 tools/make_branding.py
+          python3 tools/make_kernel_assets.py
+
+      - name: Build TilOS GE (GRUB + Linux 7.4 + initramfs + signing)
+        env:
+          MOK_KEY_B64: ${{ secrets.MOK_KEY_B64 }}
+          MOK_CRT_B64: ${{ secrets.MOK_CRT_B64 }}
+        run: |
+          if [ -n "${MOK_KEY_B64:-}" ] && [ -n "${MOK_CRT_B64:-}" ]; then
+            mkdir -p keys
+            printf '%s' "$MOK_KEY_B64" | base64 -d > keys/MOK.key
+            printf '%s' "$MOK_CRT_B64" | base64 -d > keys/MOK.crt
+          fi
+          chmod +x scripts/build.sh
+          WORK="$GITHUB_WORKSPACE/_work" bash scripts/build.sh
+
+      - name: Upload ISO and ESP
+        uses: actions/upload-artifact@v4
+        with:
+          name: TilOS-GE
+          path: |
+            _work/out/TilOS-GE.iso
+            _work/out/esp.img
+            _work/out/vmlinuz
+            _work/out/initrd.img
+            _work/out/MOK.cer
+
+      - name: Upload kernel panic patch sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: TilOS-GE-kernel-patch
+          path: |
+            patches/linux/kernel/tilos_panic.c
+            patches/linux/kernel/tilos_panic_assets.h
+            configs/kernel.config
