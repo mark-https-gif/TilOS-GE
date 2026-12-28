@@ -106,11 +106,10 @@ static void copy_trunc(char *dst, const char *src, int maxchars)
     dst[i] = 0;
 }
 
-static void load_games(void)
+static void add_dir(const char *dirpath)
 {
-    DIR *d = opendir("/games");
+    DIR *d = opendir(dirpath);
     struct dirent *de;
-    game_count = 0;
     if (!d) return;
     while ((de = readdir(d)) != NULL && game_count < MAX_GAMES) {
         if (de->d_name[0] == '.') continue;
@@ -120,10 +119,17 @@ static void load_games(void)
             size_t l = strlen(de->d_name);
             if (l > 4 && strcasecmp(de->d_name + l - 4, ".lic") == 0) continue;
         }
-        snprintf(games[game_count], sizeof(games[0]), "/games/%s", de->d_name);
+        snprintf(games[game_count], sizeof(games[0]), "%s/%s", dirpath, de->d_name);
         game_count++;
     }
     closedir(d);
+}
+
+static void load_games(void)
+{
+    game_count = 0;
+    add_dir("/games");
+    add_dir("/apps");
 
     /* сортировка по имени */
     int i, j;

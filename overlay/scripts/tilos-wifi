@@ -1,0 +1,55 @@
+#!/bin/busybox sh
+# TilOS Wi-Fi helper: scan | connect <SSID> <PASS> | status
+IFACE=""
+for d in /sys/class/net/*; do
+    [ -d "$d/wireless" ] && IFACE="$(basename "$d")" && break
+done
+[ -n "$IFACE" ] || IFACE="wlan0"
+
+ip link set "$IFACE" up 2>/dev/null
+mkdir -p /run /etc /tmp
+
+case "$1" in
+    scan)
+        iw dev "$IFACE" scan 2>/dev/null | grep -E 'SSID:|signal:|freq:' | sed 's/^[[:space:]]*//'
+        ;;
+    connect)
+        SSID="$2"
+        PASS="$3"
+        if [ -z "$SSID" ]; then
+            echo "usage: tilos-wifi connect <SSID> [password]"
+            exit 1
+        fi
+        if [ -n "$PASS" ]; then
+            cat > /tmp/wpa.conf <<EOF
+ctrl_interface=/run/wpa_supplicant
+network={
+    ssid="$SSID"
+    psk="$PASS"
+}
+EOF
+        else
+            cat > /tmp/wpa.conf <<EOF
+ctrl_interface=/run/wpa_supplicant
+network={
+    ssid="$SSID"
+    key_mgmt=NONE
+}
+EOF
+        fi
+        killall wpa_supplicant 2>/dev/null
+        wpa_supplicant -B -i "$IFACE" -c /tmp/wpa.conf -D nl80211,wext 2>/dev/null
+        sleep 5
+        udhcpc -i "$IFACE" -q -n -t 8 -T 3 -s /usr/bin/tilos-udhcpc.sh 2>/dev/null
+        echo "---"
+        iw dev "$IFACE" link 2>/dev/null
+        ip addr show "$IFACE" 2>/dev/null | grep 'inet '
+        ;;
+    status)
+        iw dev "$IFACE" link 2>/dev/null
+        ip addr show "$IFACE" 2>/dev/null | grep 'inet '
+        ;;
+    *)
+        echo "usage: tilos-wifi scan | connect <SSID> [PASS] | status"
+        ;;
+esac

@@ -1,0 +1,18 @@
+#!/bin/busybox sh
+# TilOS Video Player - проигрывает первый видеофайл из /videos (или /games)
+f=""
+for d in /videos /games; do
+    for ext in mp4 MP4 mkv MKV avi AVI webm WEBM mov MOV; do
+        for c in "$d"/*."$ext"; do
+            [ -f "$c" ] && f="$c" && break
+        done
+        [ -n "$f" ] && break
+    done
+    [ -n "$f" ] && break
+done
+if [ -z "$f" ]; then
+    echo "TilOS Video: положи видеофайл в /videos (флешка TILOSGAMES)"
+    sleep 3
+    exit 0
+fi
+exec /usr/bin/tilos-video "$f"

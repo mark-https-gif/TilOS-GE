@@ -48,10 +48,16 @@ check_license() {
     return 0
 }
 
-if ! check_license "$g"; then
-    sleep 3
-    exit 1
-fi
+case "$g" in
+    /apps/*)
+        ;;
+    *)
+        if ! check_license "$g"; then
+            sleep 3
+            exit 1
+        fi
+        ;;
+esac
 
 case "$g" in
     *.iso|*.ISO|*.bin|*.BIN|*.cue|*.CUE|*.img|*.IMG)

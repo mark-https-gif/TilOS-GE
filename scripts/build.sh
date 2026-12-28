@@ -87,11 +87,63 @@ gcc -O2 -static -o "$INITDIR/usr/bin/tilos-pad-daemon" "$ROOT/overlay/src/tilos-
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-splash" "$ROOT/overlay/src/tilos-splash.c"
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-ui" "$ROOT/overlay/src/tilos-ui.c"
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-pong" "$ROOT/overlay/src/tilos-pong.c"
+gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-video" "$ROOT/overlay/src/tilos-video.c"
+gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-browser" "$ROOT/overlay/src/tilos-browser.c"
 cp "$ROOT/overlay/scripts/tilos-launch" "$INITDIR/usr/bin/tilos-launch"
 cp "$ROOT/overlay/scripts/tilos-emu" "$INITDIR/usr/bin/tilos-emu"
-chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu"
-mkdir -p "$INITDIR/games"
+cp "$ROOT/overlay/scripts/tilos-wifi" "$INITDIR/usr/bin/tilos-wifi"
+cp "$ROOT/overlay/scripts/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-udhcpc.sh"
+chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh"
+mkdir -p "$INITDIR/games" "$INITDIR/apps" "$INITDIR/videos"
 cp "$ROOT/overlay/games/"* "$INITDIR/games/"
+cp "$ROOT/overlay/apps/"* "$INITDIR/apps/"
+cp "$ROOT/overlay/videos/"* "$INITDIR/videos/"
+
+# --- динамические утилиты (wpa_supplicant, iw, ffmpeg) + библиотеки ---
+copy_deps() {
+    local bin
+    for bin in "$@"; do
+        [ -x "$bin" ] || continue
+        ldd "$bin" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /^\//) print $i}' | while read lib; do
+            [ -f "$lib" ] || continue
+            mkdir -p "$INITDIR$(dirname "$lib")"
+            cp -n "$lib" "$INITDIR$lib" 2>/dev/null || true
+        done
+    done
+}
+LOADER="$(readlink -f /lib64/ld-linux-x86-64.so.2 2>/dev/null || true)"
+if [ -n "$LOADER" ] && [ -f "$LOADER" ]; then
+    mkdir -p "$INITDIR/lib64" "$INITDIR$(dirname "$LOADER")"
+    cp -f "$LOADER" "$INITDIR/lib64/ld-linux-x86-64.so.2"
+    cp -f "$LOADER" "$INITDIR$LOADER"
+fi
+IW="$(command -v iw || ls /usr/sbin/iw /sbin/iw 2>/dev/null | head -1)"
+WPA="$(command -v wpa_supplicant || ls /sbin/wpa_supplicant /usr/sbin/wpa_supplicant 2>/dev/null | head -1)"
+FFMPEG="$(command -v ffmpeg || ls /usr/bin/ffmpeg 2>/dev/null | head -1)"
+echo "tools: iw=$IW wpa=$WPA ffmpeg=$FFMPEG"
+[ -n "$IW" ] && cp -f "$IW" "$INITDIR/usr/bin/iw"
+[ -n "$WPA" ] && cp -f "$WPA" "$INITDIR/usr/bin/wpa_supplicant"
+[ -n "$FFMPEG" ] && cp -f "$FFMPEG" "$INITDIR/usr/bin/ffmpeg"
+copy_deps "$IW" "$WPA" "$FFMPEG" 2>/dev/null || true
+mkdir -p "$INITDIR/etc/ssl/certs"
+cp -n /etc/ssl/certs/ca-certificates.crt "$INITDIR/etc/ssl/certs/" 2>/dev/null || true
+
+# --- прошивки Wi-Fi ---
+if [ -d /lib/firmware ]; then
+    DST="$INITDIR/lib/firmware"
+    mkdir -p "$DST"
+    cp -n /lib/firmware/regulatory.db* "$DST"/ 2>/dev/null || true
+    cp -n /lib/firmware/iwlwifi-*.ucode "$DST"/ 2>/dev/null || true
+    for p in rtw88 rtw89 rtlwifi rtl_nic rtl_bt mediatek mt76 ath9k_htc ath10k mrvl intel iwlwifi; do
+        if [ -e "/lib/firmware/$p" ]; then
+            cp -rn "/lib/firmware/$p" "$DST/" 2>/dev/null || true
+        fi
+    done
+    du -sh "$DST" 2>/dev/null || true
+else
+    echo "WARN: /lib/firmware not found on runner"
+fi
+
 cp "$ROOT/overlay/initramfs/init" "$INITDIR/init"
 chmod +x "$INITDIR/init"
 
