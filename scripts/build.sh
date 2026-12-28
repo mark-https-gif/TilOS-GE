@@ -147,11 +147,11 @@ rm -f "$ESP"
 truncate -s 64M "$ESP"
 mkfs.vfat -F 32 -n TILOS_ESP "$ESP" >/dev/null
 mmd -i "$ESP" ::/EFI ::/EFI/BOOT
-SHIM="$(ls /usr/lib/shim/shimx64.efi.signed 2>/dev/null | head -1 || true)"
-MMX="$(ls /usr/lib/shim/mmx64.efi.signed 2>/dev/null | head -1 || true)"
+SHIM="$(ls /usr/lib/shim/shimx64.efi.signed /usr/lib/shim/shimx64.efi.signed.latest /usr/lib/shim/shimx64.efi 2>/dev/null | head -1 || true)"
+MMX="$(ls /usr/lib/shim/mmx64.efi.signed /usr/lib/shim/mmx64.efi 2>/dev/null | head -1 || true)"
 if [ -n "$SHIM" ]; then
     mcopy -i "$ESP" "$SHIM" ::/EFI/BOOT/BOOTX64.EFI
-    [ -n "$MMX" ] && mcopy -i "$ESP" "$MMX" ::/EFI/BOOT/mmx64.efi
+    if [ -n "$MMX" ]; then mcopy -i "$ESP" "$MMX" ::/EFI/BOOT/mmx64.efi; fi
     mcopy -i "$ESP" "$OUT/grubx64.signed.efi" ::/EFI/BOOT/grubx64.efi
 else
     mcopy -i "$ESP" "$OUT/grubx64.signed.efi" ::/EFI/BOOT/BOOTX64.EFI
