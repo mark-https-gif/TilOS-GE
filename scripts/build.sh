@@ -134,7 +134,7 @@ cp "$OUT/vmlinuz" "$MEM/boot/vmlinuz"
 cp "$OUT/initrd.img" "$MEM/boot/initrd.img"
 tar --format=ustar -cf "$WORK/memdisk.tar" -C "$MEM" boot
 
-MODS="${GRUB_MODULES:-all_video gfxterm gfxmenu png part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true font minicmd echo memdisk tar}"
+MODS="${GRUB_MODULES:-all_video gfxterm gfxmenu png part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true font minicmd echo memdisk tar linux initrd}"
 ./grub-mkimage -O x86_64-efi -o "$OUT/grubx64.efi" \
     -p "(memdisk)/boot/grub" -m "$WORK/memdisk.tar" -d "$PWD/grub-core" $MODS
 
