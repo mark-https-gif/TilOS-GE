@@ -15,20 +15,30 @@ VMLINUZ_CMDLINE_FILE="$ROOT/overlay/boot/grub/grub.cfg"
 mkdir -p "$WORK" "$OUT"
 
 SRC_BASE="${SRC_BASE:-https://github.com/mark-https-gif/TilOS-GE/releases/download/sources}"
+
+dl() {
+    local url="$1" out="$2"
+    echo "downloading: $url"
+    if ! curl -fsSL --retry 2 -o "$out" "$url"; then
+        echo "FAILED: $url (http $(curl -sSL -o /dev/null -w '%{http_code}' "$url" || true))"
+        return 1
+    fi
+    echo "ok: $(du -h "$out" | cut -f1)"
+}
+
 if [ ! -f "$LINUX_TAR" ]; then
     LINUX_TAR="$WORK/linux-$LINUX_VER.tar.xz"
     if [ ! -f "$LINUX_TAR" ]; then
-        curl -fsSL -o "$LINUX_TAR" "$SRC_BASE/linux-$LINUX_VER.tar.xz" || \
-        curl -fsSL -o "$LINUX_TAR" \
-            "https://cdn.kernel.org/pub/linux/kernel/v${LINUX_VER%%.*}.x/linux-$LINUX_VER.tar.xz"
+        dl "$SRC_BASE/linux-$LINUX_VER.tar.xz" "$LINUX_TAR" || \
+        dl "https://cdn.kernel.org/pub/linux/kernel/v${LINUX_VER%%.*}.x/linux-$LINUX_VER.tar.xz" "$LINUX_TAR"
     fi
 fi
 if [ ! -f "$GRUB_TAR" ]; then
     GRUB_TAR="$WORK/grub-$GRUB_VER.tar.gz"
     if [ ! -f "$GRUB_TAR" ]; then
         GRUB_ASSET="grub-${GRUB_VER//~/.}.tar.gz"
-        curl -fsSL -o "$GRUB_TAR" "$SRC_BASE/$GRUB_ASSET" || \
-        curl -fsSL -o "$GRUB_TAR" "https://ftp.gnu.org/gnu/grub/grub-$GRUB_VER.tar.gz"
+        dl "$SRC_BASE/$GRUB_ASSET" "$GRUB_TAR" || \
+        dl "https://ftp.gnu.org/gnu/grub/grub-$GRUB_VER.tar.gz" "$GRUB_TAR"
     fi
 fi
 
