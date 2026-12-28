@@ -2,25 +2,26 @@
 /*
  * TilOS Gaming Edition - синий экран при kernel panic с QR-кодом.
  *
- * Рисует BSOD прямо в EFI-фреймбуфер (screen_info), минуя fbcon:
- * синий фон, заголовок TilOS, текст паники и QR-код на страницу
- * решения проблем (tilos_panic_assets.h, генерируется tools/make_kernel_assets.py).
+ * Рисует BSOD прямо в фреймбуфер (registered_fb[0], efifb/simplefb),
+ * минуя fbcon: синий фон, заголовок TilOS, текст паники и QR-код на
+ * страницу решения проблем (tilos_panic_assets.h, генерируется
+ * tools/make_kernel_assets.py).
  */
 #include <linux/init.h>
 #include <linux/kernel.h>
+#include <linux/module.h>
 #include <linux/notifier.h>
 #include <linux/panic_notifier.h>
-#include <linux/screen_info.h>
+#include <linux/fb.h>
 #include <linux/io.h>
 #include <linux/string.h>
 #include <linux/types.h>
 
 #include "tilos_panic_assets.h"
 
-/* задаётся в arch/x86/kernel/setup.c (EFI stub заполняет поля GOP) */
-extern struct screen_info screen_info;
+extern struct fb_info *registered_fb[FB_MAX];
 
-static void __iomem *tilos_fb;
+static char __iomem *tilos_fb;
 static u32 tilos_w, tilos_h, tilos_stride;
 
 /* Цвета в формате 0x00RRGGBB (little-endian framebuffer B,G,R,X) */
@@ -49,7 +50,7 @@ static void tilos_fill_rect(int x, int y, int w, int h, u32 color)
 static void tilos_char(int x, int y, char ch, u32 color, int scale)
 {
 	const unsigned char *g;
-	int gx, gy, k;
+	int gx, gy;
 
 	if ((unsigned char)ch < 32 || (unsigned char)ch > 127)
 		ch = '?';
@@ -62,7 +63,6 @@ static void tilos_char(int x, int y, char ch, u32 color, int scale)
 						scale, scale, color);
 		}
 	}
-	(void)k;
 }
 
 static void tilos_text(int x, int y, const char *s, u32 color, int scale)
@@ -88,7 +88,6 @@ static void tilos_draw_qr(int x0, int y0, int cell)
 {
 	int r, c, pad = 3 * cell;
 
-	/* белая подложка с полями */
 	tilos_fill_rect(x0 - pad, y0 - pad,
 			TILOS_QR_SIZE * cell + 2 * pad,
 			TILOS_QR_SIZE * cell + 2 * pad, TILOS_C_WHITE);
@@ -108,9 +107,7 @@ static int tilos_panic_notify(struct notifier_block *nb, unsigned long event,
 	if (!tilos_fb)
 		return NOTIFY_DONE;
 
-	/* фон */
 	tilos_fill_rect(0, 0, (int)tilos_w, (int)tilos_h, TILOS_C_BLUE);
-	/* нижняя плашка */
 	tilos_fill_rect(0, (int)tilos_h - 96, (int)tilos_w, 96, TILOS_C_BLUE2);
 
 	scale = tilos_w >= 1280 ? 4 : 2;
@@ -130,7 +127,6 @@ static int tilos_panic_notify(struct notifier_block *nb, unsigned long event,
 	if (msg)
 		tilos_text_n(64, ty, msg, 96, TILOS_C_WHITE, scale);
 
-	/* QR-код справа */
 	qr_cell = tilos_w >= 1280 ? 10 : 5;
 	qr_size = TILOS_QR_SIZE * qr_cell;
 	qx = (int)tilos_w - qr_size - 64;
@@ -145,7 +141,6 @@ static int tilos_panic_notify(struct notifier_block *nb, unsigned long event,
 		tilos_text(qx, ty, TILOS_PANIC_URL, TILOS_C_GREEN, scale);
 	}
 
-	/* подсказка внизу */
 	tilos_text(64, (int)tilos_h - 56,
 		   "STOP CODE: TILOS_KERNEL_PANIC", TILOS_C_WHITE, scale);
 	return NOTIFY_DONE;
@@ -158,27 +153,28 @@ static struct notifier_block tilos_panic_nb = {
 
 static int __init tilos_panic_init(void)
 {
-	phys_addr_t base = (phys_addr_t)screen_info.lfb_base;
-	u32 w = screen_info.lfb_width;
-	u32 h = screen_info.lfb_height;
-	u32 stride = screen_info.lfb_linelength;
+	int i;
 
-	if (!base || !w || !h || !stride)
+	for (i = 0; i < FB_MAX; i++) {
+		struct fb_info *fb = registered_fb[i];
+		if (!fb || !fb->screen_base)
+			continue;
+		if (fb->var.bits_per_pixel != 32)
+			continue;
+		if (!fb->var.xres || !fb->var.yres || !fb->fix.line_length)
+			continue;
+		tilos_fb = (char __iomem *)fb->screen_base;
+		tilos_w = fb->var.xres;
+		tilos_h = fb->var.yres;
+		tilos_stride = fb->fix.line_length;
+		break;
+	}
+	if (!tilos_fb) {
+		pr_info("tilos_panic: no 32bpp framebuffer, blue screen disabled\n");
 		return 0;
-	if (screen_info.lfb_depth != 32)
-		pr_info("tilos_panic: lfb depth %u (expected 32), bsod disabled\n",
-			screen_info.lfb_depth);
-	if (screen_info.lfb_depth != 32)
-		return 0;
-
-	tilos_fb = ioremap(base, (unsigned long)stride * h);
-	if (!tilos_fb)
-		return 0;
-	tilos_w = w;
-	tilos_h = h;
-	tilos_stride = stride;
+	}
 	atomic_notifier_chain_register(&panic_notifier_list, &tilos_panic_nb);
-	pr_info("tilos_panic: blue screen armed (%ux%u)\n", w, h);
+	pr_info("tilos_panic: blue screen armed (%ux%u)\n", tilos_w, tilos_h);
 	return 0;
 }
 late_initcall(tilos_panic_init);
