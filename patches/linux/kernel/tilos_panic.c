@@ -17,6 +17,9 @@
 
 #include "tilos_panic_assets.h"
 
+/* задаётся в arch/x86/kernel/setup.c (EFI stub заполняет поля GOP) */
+extern struct screen_info screen_info;
+
 static void __iomem *tilos_fb;
 static u32 tilos_w, tilos_h, tilos_stride;
 
