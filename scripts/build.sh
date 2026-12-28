@@ -36,7 +36,7 @@ fi
 if [ ! -f "$GRUB_TAR" ]; then
     GRUB_TAR="$WORK/grub-$GRUB_VER.tar.gz"
     if [ ! -f "$GRUB_TAR" ]; then
-        GRUB_ASSET="grub-${GRUB_VER//~/.}.tar.gz"
+        GRUB_ASSET="grub-$(printf '%s' "$GRUB_VER" | tr '~' '.').tar.gz"
         dl "$SRC_BASE/$GRUB_ASSET" "$GRUB_TAR" || \
         dl "https://ftp.gnu.org/gnu/grub/grub-$GRUB_VER.tar.gz" "$GRUB_TAR"
     fi
