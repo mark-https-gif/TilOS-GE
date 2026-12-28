@@ -14,15 +14,21 @@ VMLINUZ_CMDLINE_FILE="$ROOT/overlay/boot/grub/grub.cfg"
 
 mkdir -p "$WORK" "$OUT"
 
+SRC_BASE="${SRC_BASE:-https://github.com/mark-https-gif/TilOS-GE/releases/download/sources}"
 if [ ! -f "$LINUX_TAR" ]; then
     LINUX_TAR="$WORK/linux-$LINUX_VER.tar.xz"
-    [ -f "$LINUX_TAR" ] || curl -fsSL -o "$LINUX_TAR" \
-        "https://cdn.kernel.org/pub/linux/kernel/v${LINUX_VER%%.*}.x/linux-$LINUX_VER.tar.xz"
+    if [ ! -f "$LINUX_TAR" ]; then
+        curl -fsSL -o "$LINUX_TAR" "$SRC_BASE/linux-$LINUX_VER.tar.xz" || \
+        curl -fsSL -o "$LINUX_TAR" \
+            "https://cdn.kernel.org/pub/linux/kernel/v${LINUX_VER%%.*}.x/linux-$LINUX_VER.tar.xz"
+    fi
 fi
 if [ ! -f "$GRUB_TAR" ]; then
     GRUB_TAR="$WORK/grub-$GRUB_VER.tar.gz"
-    [ -f "$GRUB_TAR" ] || curl -fsSL -o "$GRUB_TAR" \
-        "https://ftp.gnu.org/gnu/grub/grub-$GRUB_VER.tar.gz"
+    if [ ! -f "$GRUB_TAR" ]; then
+        curl -fsSL -o "$GRUB_TAR" "$SRC_BASE/grub-$GRUB_VER.tar.gz" || \
+        curl -fsSL -o "$GRUB_TAR" "https://ftp.gnu.org/gnu/grub/grub-$GRUB_VER.tar.gz"
+    fi
 fi
 
 # ---------------------------------------------------------------- GRUB (UEFI)
