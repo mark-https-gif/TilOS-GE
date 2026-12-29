@@ -247,7 +247,13 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         /usr/lib/x86_64-linux-gnu/libanl.so.1 \
         /usr/lib/x86_64-linux-gnu/libresolv.so.2 \
         /usr/lib/x86_64-linux-gnu/libnss_files.so.2 \
-        /usr/lib/x86_64-linux-gnu/libnss_dns.so.2; do
+        /usr/lib/x86_64-linux-gnu/libnss_dns.so.2 \
+        /usr/lib/x86_64-linux-gnu/libdl.so.2 \
+        /usr/lib/x86_64-linux-gnu/librt.so.1 \
+        /usr/lib/x86_64-linux-gnu/libpthread.so.0 \
+        /usr/lib/x86_64-linux-gnu/libutil.so.1 \
+        /usr/lib/x86_64-linux-gnu/libnsl.so.1 \
+        /usr/lib/x86_64-linux-gnu/libcrypt.so.1; do
         [ -e "$lib" ] || continue
         mkdir -p "$INITDIR$(dirname "$lib")"
         cp -Lf "$lib" "$INITDIR$lib"
