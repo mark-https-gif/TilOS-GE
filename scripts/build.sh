@@ -122,8 +122,13 @@ copy_deps() {
         [ -x "$bin" ] || continue
         ldd "$bin" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i ~ /^\//) print $i}' | while read lib; do
             [ -f "$lib" ] || continue
-            mkdir -p "$INITDIR$(dirname "$lib")"
-            cp -n "$lib" "$INITDIR$lib" 2>/dev/null || true
+            # usrmerge: не дублируем библиотеки в /lib и /usr/lib
+            case "$lib" in
+                /lib/*) dst="/usr$lib" ;;
+                *) dst="$lib" ;;
+            esac
+            mkdir -p "$INITDIR$(dirname "$dst")"
+            cp -n "$lib" "$INITDIR$dst" 2>/dev/null || true
         done
     done
 }
@@ -194,11 +199,25 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         cp -Lf "$lib" "$INITDIR$lib"
         copy_deps "$lib" 2>/dev/null || true
     done
-    # gallium/LLVM/drm — могут подгружаться Mesa динамически (dlopen), поэтому копируем явно
-    for lib in /usr/lib/x86_64-linux-gnu/libgallium*.so* \
-               /usr/lib/x86_64-linux-gnu/libLLVM*.so* \
-               /usr/lib/x86_64-linux-gnu/libdrm*.so* \
-               /usr/lib/x86_64-linux-gnu/libvulkan.so*; do
+    # gallium/LLVM — могут подгружаться Mesa динамически (dlopen), поэтому копируем явно.
+    # Только regular files: копирование symlink-алиасов через cp -L даёт дубли по 100+ МБ.
+    for lib in $(find /usr/lib/x86_64-linux-gnu -maxdepth 1 -type f \
+                 \( -name 'libgallium*.so*' -o -name 'libLLVM*.so*' \) 2>/dev/null); do
+        [ -e "$lib" ] || continue
+        mkdir -p "$INITDIR$(dirname "$lib")"
+        cp -Lf "$lib" "$INITDIR$lib"
+        copy_deps "$lib" 2>/dev/null || true
+    done
+    # symlink-алиасы (libLLVM.so.18 -> libLLVM.so.18.1 и т.п.) — маленькие ссылки
+    for l in /usr/lib/x86_64-linux-gnu/libgallium* /usr/lib/x86_64-linux-gnu/libLLVM*; do
+        [ -L "$l" ] || continue
+        real="$(basename "$(readlink -f "$l")")"
+        if [ -f "$INITDIR/usr/lib/x86_64-linux-gnu/$real" ]; then
+            ln -sf "$real" "$INITDIR/usr/lib/x86_64-linux-gnu/$(basename "$l")"
+        fi
+    done
+    # libdrm нужен по soname libdrm.so.2 (обычно symlink) — копируем содержимое под этим именем
+    for lib in /usr/lib/x86_64-linux-gnu/libdrm.so.2 /usr/lib/x86_64-linux-gnu/libgbm.so.1; do
         [ -e "$lib" ] || continue
         mkdir -p "$INITDIR$(dirname "$lib")"
         cp -Lf "$lib" "$INITDIR$lib"
@@ -220,16 +239,6 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         /usr/lib/x86_64-linux-gnu/libxkbcommon.so.0 \
         /usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0 \
         /usr/lib/x86_64-linux-gnu/libasound.so.2 \
-        /usr/lib/x86_64-linux-gnu/libpulse.so.0 \
-        /usr/lib/x86_64-linux-gnu/libpulse-simple.so.0 \
-        /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 \
-        /usr/lib/x86_64-linux-gnu/libgdk-3.so.0 \
-        /usr/lib/x86_64-linux-gnu/libgobject-2.0.so.0 \
-        /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0 \
-        /usr/lib/x86_64-linux-gnu/libdbus-1.so.3 \
-        /usr/lib/x86_64-linux-gnu/libudev.so.1 \
-        /usr/lib/x86_64-linux-gnu/libnss3.so \
-        /usr/lib/x86_64-linux-gnu/libnspr4.so \
         /usr/lib/x86_64-linux-gnu/libstdc++.so.6 \
         /usr/lib/x86_64-linux-gnu/libanl.so.1 \
         /usr/lib/x86_64-linux-gnu/libresolv.so.2 \
