@@ -44,6 +44,15 @@ copy_rootfs() {
     echo "Files copied."
 }
 
+write_grub_cfg() {
+    rootdev="$1"
+    mkdir -p /mnt/tilos-root/boot/tilos
+    cat > /mnt/tilos-root/boot/tilos/grub.cfg <<EOF
+linux /boot/tilos/vmlinuz root=$rootdev rootfstype=ext4 rootwait rw init=/init console=tty0 vt.global_cursor_default=0 logo.nologo
+boot
+EOF
+}
+
 install_grub_files() {
     # $1 = mountpoint of ESP
     mkdir -p "$1/EFI/BOOT" "$1/EFI/TILOS"
@@ -71,8 +80,8 @@ if [ "$IS_PART" = "0" ]; then
     parted -s -a optimal "$DISK" mkpart ESP fat32 1MiB 257MiB
     parted -s -a optimal "$DISK" set 1 esp on
     parted -s -a optimal "$DISK" mkpart TILOS ext4 257MiB 100%
+    parted -s -a optimal "$DISK" name 2 TILOSROOT 2>/dev/null || true
     blockdev --rereadpt "$DISK" 2>/dev/null || true
-    partprobe "$DISK" 2>/dev/null || true
     mdev -s 2>/dev/null || true
     sleep 1
     case "$DISK" in
@@ -90,6 +99,7 @@ if [ "$IS_PART" = "0" ]; then
     install_grub_files /mnt/tilos-esp
     echo "Bootloader files copied to ESP."
     copy_rootfs
+    write_grub_cfg "$P2"
     echo "Syncing to disk..."
     sync
     echo "Unmounting..."
@@ -149,11 +159,11 @@ for p in /sys/class/block/${DISK_NAME}*; do
         for gd in /mnt/tilos-linux/boot/grub /mnt/tilos-linux/boot/grub2 /mnt/tilos-linux/grub; do
             if [ -d "$gd" ]; then
                 if ! grep -q "TilOS Gaming Edition" "$gd/custom.cfg" 2>/dev/null; then
-                    cat >> "$gd/custom.cfg" <<'EOF'
+                    cat >> "$gd/custom.cfg" <<EOF
 
 menuentry "TilOS Gaming Edition" {
     search --no-floppy --label --set=root TILOSROOT
-    linux /boot/tilos/vmlinuz root=LABEL=TILOSROOT rootfstype=ext4 rootwait rw init=/init console=tty0 vt.global_cursor_default=0 logo.nologo
+    linux /boot/tilos/vmlinuz root=$TARGET rootfstype=ext4 rootwait rw init=/init console=tty0 vt.global_cursor_default=0 logo.nologo
 }
 EOF
                     echo "Added TilOS entry to $gd/custom.cfg"
@@ -166,6 +176,7 @@ EOF
 done
 
 copy_rootfs
+write_grub_cfg "$TARGET"
 echo "Syncing to disk..."
 sync
 echo "Unmounting..."
