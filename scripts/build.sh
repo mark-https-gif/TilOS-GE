@@ -187,6 +187,11 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
     if [ -d /usr/share/X11/xkb ]; then
         cp -a /usr/share/X11/xkb "$INITDIR/usr/share/X11/" 2>/dev/null || true
     fi
+    # GLVND vendor configs (без 50_mesa.json libEGL/libGLX не находят Mesa -> glamor падает)
+    if [ -d /usr/share/glvnd ]; then
+        mkdir -p "$INITDIR/usr/share/glvnd"
+        cp -a /usr/share/glvnd/. "$INITDIR/usr/share/glvnd/" 2>/dev/null || true
+    fi
     XKBCOMP="$(command -v xkbcomp || true)"
     if [ -n "$XKBCOMP" ] && [ -x "$XKBCOMP" ]; then
         cp -Lf "$XKBCOMP" "$INITDIR/usr/bin/xkbcomp"
@@ -268,6 +273,7 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         /usr/lib/x86_64-linux-gnu/libwacom.so.9 \
         /usr/lib/x86_64-linux-gnu/libudev.so.1 \
         /usr/lib/x86_64-linux-gnu/libcurl.so.4 \
+        /usr/lib/x86_64-linux-gnu/libsasl2.so.2 \
         /usr/lib/x86_64-linux-gnu/libasound.so.2 \
         /usr/lib/x86_64-linux-gnu/libstdc++.so.6 \
         /usr/lib/x86_64-linux-gnu/libanl.so.1 \
