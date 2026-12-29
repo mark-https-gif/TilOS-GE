@@ -7,7 +7,10 @@ set -e
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 DEV="$1"
+TZ_NAME="${2:-UTC}"
+LANG_CODE="${3:-en}"
 [ -b "$DEV" ] || { echo "ERROR: $DEV is not a block device"; exit 1; }
+echo "Target: $DEV | timezone: $TZ_NAME | language: $LANG_CODE"
 
 NODE="${DEV##*/}"
 SYS="/sys/class/block/$NODE"
@@ -29,6 +32,16 @@ copy_rootfs() {
              /mnt/tilos-root/root /mnt/tilos-root/home /mnt/tilos-root/media \
              /mnt/tilos-root/var/log /mnt/tilos-root/var/run
     chmod 1777 /mnt/tilos-root/tmp 2>/dev/null || true
+    echo "Applying timezone and language..."
+    mkdir -p /mnt/tilos-root/etc
+    if [ -f "/usr/share/zoneinfo/$TZ_NAME" ]; then
+        cp "/usr/share/zoneinfo/$TZ_NAME" /mnt/tilos-root/etc/localtime
+        echo "$TZ_NAME" > /mnt/tilos-root/etc/timezone
+        cp "/usr/share/zoneinfo/$TZ_NAME" /etc/localtime 2>/dev/null || true
+        echo "$TZ_NAME" > /etc/timezone 2>/dev/null || true
+    fi
+    echo "$LANG_CODE" > /mnt/tilos-root/etc/tilos-lang
+    echo "Files copied."
 }
 
 install_grub_files() {
@@ -75,8 +88,11 @@ if [ "$IS_PART" = "0" ]; then
     mount -t vfat "$P1" /mnt/tilos-esp
     mount -t ext4 "$P2" /mnt/tilos-root
     install_grub_files /mnt/tilos-esp
+    echo "Bootloader files copied to ESP."
     copy_rootfs
+    echo "Syncing to disk..."
     sync
+    echo "Unmounting..."
     umount /mnt/tilos-root
     umount /mnt/tilos-esp
     echo "INSTALL OK: TilOS installed on $P2 (EFI: $P1)"
@@ -137,7 +153,7 @@ for p in /sys/class/block/${DISK_NAME}*; do
 
 menuentry "TilOS Gaming Edition" {
     search --no-floppy --label --set=root TILOSROOT
-    linux /boot/tilos/vmlinuz root=LABEL=TILOSROOT rw init=/init quiet loglevel=0 splash vt.global_cursor_default=0 logo.nologo
+    linux /boot/tilos/vmlinuz root=LABEL=TILOSROOT rootfstype=ext4 rootwait rw init=/init console=tty0 vt.global_cursor_default=0 logo.nologo
 }
 EOF
                     echo "Added TilOS entry to $gd/custom.cfg"
@@ -150,7 +166,9 @@ EOF
 done
 
 copy_rootfs
+echo "Syncing to disk..."
 sync
+echo "Unmounting..."
 umount /mnt/tilos-root
 umount /mnt/tilos-esp 2>/dev/null || true
 echo "INSTALL OK: TilOS installed on $TARGET"

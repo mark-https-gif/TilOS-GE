@@ -22,7 +22,7 @@ jobs:
             pkg-config autoconf automake autopoint gettext texinfo help2man libncurses-dev \
             python3 python3-pil python3-qrcode fonts-dejavu-core openssl \
             iw wpasupplicant ffmpeg linux-firmware \
-            e2fsprogs parted efibootmgr \
+            e2fsprogs parted efibootmgr tzdata \
             xserver-xorg-core xserver-xorg-video-fbdev xserver-xorg-input-evdev \
             xserver-xorg-input-libinput xkb-data x11-xkb-utils \
             libgl1-mesa-dri libglx-mesa0 libgl1 libegl1 libgles2 libglu1-mesa \

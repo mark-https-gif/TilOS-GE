@@ -107,7 +107,7 @@ mv "$SIGNED_VMLINUZ" "$OUT/vmlinuz"
 # ---------------------------------------------------------------- GRUB install EFI (для установленной системы)
 echo "== grub install image =="
 cd "$WORK/grub-$GRUB_VER"
-INSTALL_MODS="${GRUB_INSTALL_MODULES:-part_gpt part_msdos fat ext2 gzio normal configfile search search_label search_fs_file test true echo linux}"
+INSTALL_MODS="${GRUB_INSTALL_MODULES:-all_video video_efi part_gpt part_msdos fat ext2 gzio normal configfile search search_label search_fs_file test true echo linux}"
 ./grub-mkimage -O x86_64-efi -o "$OUT/grub-install.efi" \
     -p "/EFI/TILOS" -c "$ROOT/overlay/boot/grub/install.cfg" -d "$PWD/grub-core" $INSTALL_MODS
 sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$OUT/grub-install.signed.efi" "$OUT/grub-install.efi"
@@ -385,6 +385,14 @@ for tool in mkfs.ext4 mkfs.vfat parted partprobe efibootmgr; do
     copy_needed "$bin"
 done
 [ -f /etc/mke2fs.conf ] && cp /etc/mke2fs.conf "$INITDIR/etc/mke2fs.conf" || true
+# часовые пояса для установщика
+for z in UTC Etc/UTC Europe/Moscow Europe/Berlin Europe/London Asia/Novosibirsk Asia/Vladivostok America/New_York; do
+    src="/usr/share/zoneinfo/$z"
+    if [ -f "$src" ]; then
+        mkdir -p "$INITDIR/usr/share/zoneinfo/$(dirname "$z")"
+        cp -Lf "$src" "$INITDIR/usr/share/zoneinfo/$z"
+    fi
+done
 
 python3 - "$ROOT/branding/background.png" "$INITDIR/usr/share/tilos/logo.rgb" <<'PY'
 import sys
