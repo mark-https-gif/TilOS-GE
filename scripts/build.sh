@@ -107,7 +107,7 @@ mv "$SIGNED_VMLINUZ" "$OUT/vmlinuz"
 # ---------------------------------------------------------------- GRUB install EFI (для установленной системы)
 echo "== grub install image =="
 cd "$WORK/grub-$GRUB_VER"
-INSTALL_MODS="${GRUB_INSTALL_MODULES:-all_video video_efi part_gpt part_msdos fat ext2 gzio normal configfile search search_label search_fs_file test true echo linux}"
+INSTALL_MODS="${GRUB_INSTALL_MODULES:-all_video part_gpt part_msdos fat ext2 gzio normal configfile search search_label search_fs_file test true echo linux}"
 ./grub-mkimage -O x86_64-efi -o "$OUT/grub-install.efi" \
     -p "/EFI/TILOS" -c "$ROOT/overlay/boot/grub/install.cfg" -d "$PWD/grub-core" $INSTALL_MODS
 sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$OUT/grub-install.signed.efi" "$OUT/grub-install.efi"
