@@ -20,6 +20,11 @@ dmesg -n 1 2>/dev/null
 # раздел/диск с играми TILOSGAMES (метка FAT) -> /mnt/games
 [ -x /usr/bin/tilos-mountgames ] && /usr/bin/tilos-mountgames
 
+# настройки с постоянного диска (если есть) -> /etc/tilos.conf
+if [ -f /mnt/games/Settings/tilos.conf ]; then
+    cat /mnt/games/Settings/tilos.conf > /etc/tilos.conf 2>/dev/null
+fi
+
 # логотип на VT1 (фреймбуфер)
 if [ -e /dev/fb0 ] && [ -x /usr/bin/tilos-splash ]; then
     /usr/bin/tilos-splash /usr/share/tilos/logo.rgb >/dev/null 2>&1

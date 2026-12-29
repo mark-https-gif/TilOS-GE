@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
 """Создаёт FAT32-образ диска TILOSGAMES.img для TilOS Gaming Edition.
 
-Кладёт в корень (в TilOS он монтируется в /games):
-  EscapeFromEric.tilos      — скрипт запуска игры
-  EscapeFromEric.lic        — ФЕЙКОВАЯ неподписанная лицензия (не действует)
-  EscapeFromEric.open.lic   — открытая лицензия, подписана нами (действует)
-  README-licenses.txt       — пояснение по лицензиям
-  EscapeFromEric/           — файлы Unity-сборки Linux Mono
+Структура образа (в TilOS монтируется в /mnt/games):
+  Games/EscapeFromEric.tilos      — скрипт запуска игры
+  Games/EscapeFromEric.lic        — ФЕЙКОВАЯ неподписанная лицензия (не действует)
+  Games/EscapeFromEric.open.lic   — открытая лицензия, подписана нами (действует)
+  Games/EscapeFromEric/           — файлы Unity-сборки Linux Mono
+  Apps/       — пользовательские приложения (.tilos)
+  Settings/   — tilos.conf (тема/яркость/консоль; сохраняется между загрузками)
+  Config/     — конфигурация и шаблоны
+  Licenses/   — пояснения по лицензиям и MIT-лицензия TilOS
+  Updates/    — сюда кладутся будущие пакеты обновлений
+  Logs/       — сюда пишутся Xorg/Unity-логи
+  Saves/      — сохранения и бэкапы игр
+  Docs/       — описание структуры диска
 
 Использование:
   python tools/make_gamedisk.py [game_dir] [out_img] [size_mb]
@@ -37,8 +44,38 @@ LICENSE = b"1111111111111110\n"
 FAKE_LICENSE = b"UNSIGNED-FAKE-LICENSE\n"
 README_LICENSES = (
     b"TilOS Gaming Edition - licenses\r\n"
-    b"EscapeFromEric.lic      = fake / unsigned license (INVALID, does not launch)\r\n"
-    b"EscapeFromEric.open.lic = open license signed by TITEL (VALID, launches game)\r\n"
+    b"Games/EscapeFromEric.lic      = fake / unsigned license (INVALID, does not launch)\r\n"
+    b"Games/EscapeFromEric.open.lic = open license signed by TITEL (VALID, launches game)\r\n"
+    b"Apps/ need no license.\r\n"
+)
+SETTINGS_CONF = b"theme=dark\nbrightness=100\ndevconsole=1\n"
+README_APPS = b"TilOS Gaming Edition - Apps\r\nPut user applications (.tilos) here.\r\n"
+README_SETTINGS = (
+    b"TilOS Gaming Edition - Settings\r\n"
+    b"tilos.conf is loaded at boot (restored to /etc/tilos.conf) and saved back\r\n"
+    b"by the Settings app: theme=dark|light, brightness=10..100, devconsole=0|1.\r\n"
+)
+README_CONFIG = (
+    b"TilOS Gaming Edition - Config\r\nConfiguration files and templates live here.\r\n"
+)
+README_UPDATES = (
+    b"TilOS Gaming Edition - Updates\r\n"
+    b"Put offline update packages (.tpack) here. Update Center (future) will verify\r\n"
+    b"checksums/signatures and install them.\r\n"
+)
+README_LOGS = b"TilOS Gaming Edition - Logs\r\nXorg / Unity logs from game launches are saved here.\r\n"
+README_SAVES = b"TilOS Gaming Edition - Saves\r\nGame saves and backups live here.\r\n"
+README_DOCS = (
+    b"TilOS Gaming Edition - disk layout\r\n"
+    b"Games/     - games and their licenses\r\n"
+    b"Apps/      - user applications\r\n"
+    b"Settings/  - tilos.conf (theme, brightness, dev console)\r\n"
+    b"Config/    - configuration files/templates\r\n"
+    b"Licenses/  - license rules and MIT license\r\n"
+    b"Updates/   - offline update packages\r\n"
+    b"Logs/      - Xorg / Unity logs\r\n"
+    b"Saves/     - saves and backups\r\n"
+    b"Docs/      - this file\r\n"
 )
 
 
@@ -323,9 +360,30 @@ def add_tree(img, path, name, used_names, parent_cluster):
         return make_dir_entry(name, short, 0x20, c, len(data))
 
 
-def add_root_dir(img, path, name, used_names):
-    """Каталог в корне (например EscapeFromEric); ".." ведёт на корень (0)."""
-    return add_tree(img, path, name, used_names, 0)
+def add_virtual_dir(img, name, used_names, parent_cluster, build_children):
+    """Каталог с содержимым, собираемым build_children(cluster)."""
+    c = img.reserve(1)
+    entries = [make_dot_entry(".", c), make_dot_entry("..", parent_cluster)]
+    entries.extend(build_children(c))
+    img.write_chain(c, b"".join(entries))
+    return make_dir_entry(name, short_name_for(name, used_names), 0x10, c, 0)
+
+
+def add_simple_dir(img, name, used_names, files):
+    def build(_cluster):
+        out = []
+        sub_used = set()
+        for fname, data in files:
+            out += make_dir_entry(
+                fname,
+                short_name_for(fname, sub_used),
+                0x20,
+                img.alloc(data),
+                len(data),
+            )
+        return out
+
+    return add_virtual_dir(img, name, used_names, 0, build)
 
 
 def main():
@@ -342,28 +400,68 @@ def main():
     fw = FileWriter(out, total_sectors * SECTOR)
     img = Fat32Image(fw, total_sectors)
 
-    root_names = set()
-    root_entries = []
-    # скрипт запуска, фейковая (неподписанная) и открытая (подписанная) лицензии
-    for fname, data in (
-        ("EscapeFromEric.tilos", LAUNCH_SCRIPT),
-        ("EscapeFromEric.lic", FAKE_LICENSE),
-        ("EscapeFromEric.open.lic", LICENSE),
-        ("README-licenses.txt", README_LICENSES),
-    ):
-        root_entries += make_dir_entry(
-            fname,
-            short_name_for(fname, root_names),
-            0x20,
-            img.alloc(data),
-            len(data),
-        )
-
-    # каталог игры
     game = os.path.join(ROOT, "game_files")
     if not os.path.isdir(game):
         game = game_dir
-    root_entries += add_root_dir(img, game, "EscapeFromEric", root_names)
+
+    root_names = set()
+    root_entries = []
+
+    # Games/ — игра, лицензии и её файлы
+    def build_games(cluster):
+        used = set()
+        ents = []
+        for fname, data in (
+            ("EscapeFromEric.tilos", LAUNCH_SCRIPT),
+            ("EscapeFromEric.lic", FAKE_LICENSE),
+            ("EscapeFromEric.open.lic", LICENSE),
+        ):
+            ents += make_dir_entry(
+                fname,
+                short_name_for(fname, used),
+                0x20,
+                img.alloc(data),
+                len(data),
+            )
+        ents += add_tree(img, game, "EscapeFromEric", used, cluster)
+        return ents
+
+    root_entries += add_virtual_dir(img, "Games", root_names, 0, build_games)
+
+    root_entries += add_simple_dir(
+        img, "Apps", root_names, [("README.txt", README_APPS)]
+    )
+    root_entries += add_simple_dir(
+        img,
+        "Settings",
+        root_names,
+        [
+            ("tilos.conf", SETTINGS_CONF),
+            ("README.txt", README_SETTINGS),
+        ],
+    )
+    root_entries += add_simple_dir(
+        img, "Config", root_names, [("README.txt", README_CONFIG)]
+    )
+    lic_files = [("README-licenses.txt", README_LICENSES)]
+    try:
+        with open(os.path.join(ROOT, "LICENSE"), "rb") as lf:
+            lic_files.append(("TilOS-LICENSE-MIT.txt", lf.read()))
+    except OSError:
+        pass
+    root_entries += add_simple_dir(img, "Licenses", root_names, lic_files)
+    root_entries += add_simple_dir(
+        img, "Updates", root_names, [("README.txt", README_UPDATES)]
+    )
+    root_entries += add_simple_dir(
+        img, "Logs", root_names, [("README.txt", README_LOGS)]
+    )
+    root_entries += add_simple_dir(
+        img, "Saves", root_names, [("README.txt", README_SAVES)]
+    )
+    root_entries += add_simple_dir(
+        img, "Docs", root_names, [("README.txt", README_DOCS)]
+    )
 
     img.finalize(root_entries)
     fw.close()

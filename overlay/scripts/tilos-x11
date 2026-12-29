@@ -120,9 +120,9 @@ export GALLIUM_DRIVER=llvmpipe
 export MESA_LOADER_DRIVER_OVERRIDE=swrast
 
 save_logs() {
-    mkdir -p /mnt/games/.tilos/logs 2>/dev/null || return 0
-    cat /tmp/xorg.log > /mnt/games/.tilos/logs/xorg.log 2>/dev/null
-    cat /tmp/unity.log > /mnt/games/.tilos/logs/unity.log 2>/dev/null
+    mkdir -p /mnt/games/Logs 2>/dev/null || return 0
+    cat /tmp/xorg.log > /mnt/games/Logs/xorg.log 2>/dev/null
+    cat /tmp/unity.log > /mnt/games/Logs/unity.log 2>/dev/null
     {
         echo "DRM_MODE=$DRM_MODE PCI_BUSID=$PCI_BUSID"
         echo "=== xorg.conf ==="
@@ -133,11 +133,11 @@ save_logs() {
         ls -l /sys/class/graphics/fb0/device 2>&1
         echo "=== dri ==="
         ls -l /dev/dri 2>&1
-    } > /mnt/games/.tilos/logs/x11-diag.txt 2>&1
+    } > /mnt/games/Logs/x11-diag.txt 2>&1
     sync
 }
 
-"$XORG" :0 -noreset -nolisten tcp -novtswitch -keeptty -config "$CONF" -logfile /tmp/xorg.log >/dev/null 2>&1 &
+"$XORG" :0 -noreset -nolisten tcp -novtswitch -keeptty -logverbose 5 -config "$CONF" -logfile /tmp/xorg.log >/dev/null 2>&1 &
 XPID=$!
 
 i=0

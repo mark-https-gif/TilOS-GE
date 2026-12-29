@@ -583,10 +583,10 @@ static void title_of(const char *path, char *out, int n)
 
 static void scan_games(void)
 {
-    const char *dirs[3] = { "/games", "/apps", "/mnt/games" };
+    const char *dirs[5] = { "/games", "/apps", "/mnt/games/Games", "/mnt/games/Apps", "/mnt/games" };
     int d;
     ngames = 0;
-    for (d = 0; d < 3 && ngames < MAX_GAMES; d++) {
+    for (d = 0; d < 5 && ngames < MAX_GAMES; d++) {
         DIR *dp = opendir(dirs[d]);
         struct dirent *de;
         if (!dp) continue;
@@ -952,13 +952,18 @@ static void build_logs(void)
     fmt_uptime(up, sizeof(up));
     add_line("Uptime: %s", up);
     add_line("TILOSGAMES: %s", statvfs("/mnt/games", &st) == 0 ? "mounted at /mnt/games" : "NOT mounted");
-    if (read_line_file("/mnt/games/.tilos/logs/x11-diag.txt", buf, sizeof(buf)) == 0 ||
+    if (read_line_file("/mnt/games/Logs/x11-diag.txt", buf, sizeof(buf)) == 0 ||
+        read_line_file("/mnt/games/.tilos/logs/x11-diag.txt", buf, sizeof(buf)) == 0 ||
         read_line_file("/mnt/games/tilos-x11-diag.txt", buf, sizeof(buf)) == 0)
         add_line("X11 status: %s", buf);
     else
         add_line("X11 status: no x11-diag.txt (X11 not started?)");
     add_line("");
-    if (access("/mnt/games/.tilos/logs/unity.log", F_OK) == 0) {
+    if (access("/mnt/games/Logs/unity.log", F_OK) == 0) {
+        add_file_tail("/mnt/games/Logs/unity.log", "Unity log", 10);
+        add_line("");
+        add_file_tail("/mnt/games/Logs/xorg.log", "Xorg log", 10);
+    } else if (access("/mnt/games/.tilos/logs/unity.log", F_OK) == 0) {
         add_file_tail("/mnt/games/.tilos/logs/unity.log", "Unity log", 10);
         add_line("");
         add_file_tail("/mnt/games/.tilos/logs/xorg.log", "Xorg log", 10);

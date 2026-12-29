@@ -141,6 +141,8 @@ static void load_games(void)
     game_count = 0;
     add_dir("/games");
     add_dir("/apps");
+    add_dir("/mnt/games/Games");
+    add_dir("/mnt/games/Apps");
     add_dir("/mnt/games");
 
     /* сортировка по имени */

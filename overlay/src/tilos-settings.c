@@ -141,10 +141,18 @@ static void load_conf(void)
 static void save_conf(void)
 {
     FILE *f = fopen("/etc/tilos.conf", "w");
-    if (!f) return;
-    fprintf(f, "theme=%s\nbrightness=%d\ndevconsole=%d\n",
-            theme_light ? "light" : "dark", brightness, devconsole);
-    fclose(f);
+    if (f) {
+        fprintf(f, "theme=%s\nbrightness=%d\ndevconsole=%d\n",
+                theme_light ? "light" : "dark", brightness, devconsole);
+        fclose(f);
+    }
+    /* сохраняем на постоянный диск TILOSGAMES (Settings/tilos.conf) */
+    f = fopen("/mnt/games/Settings/tilos.conf", "w");
+    if (f) {
+        fprintf(f, "theme=%s\nbrightness=%d\ndevconsole=%d\n",
+                theme_light ? "light" : "dark", brightness, devconsole);
+        fclose(f);
+    }
 }
 
 static void apply_brightness(void)

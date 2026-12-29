@@ -134,6 +134,24 @@ copy_deps() {
         done
     done
 }
+# Явно докопировать прямые NEEDED-зависимости (ldd иногда не видит libLLVM и т.п.)
+copy_needed() {
+    local bin="$1" dep cand
+    [ -e "$bin" ] || return 0
+    objdump -p "$bin" 2>/dev/null | awk '/NEEDED/{print $2}' | while read -r dep; do
+        [ -n "$dep" ] || continue
+        [ -e "$INITDIR/usr/lib/x86_64-linux-gnu/$dep" ] && continue
+        [ -e "$INITDIR/lib/x86_64-linux-gnu/$dep" ] && continue
+        for cand in "/usr/lib/x86_64-linux-gnu/$dep" "/lib/x86_64-linux-gnu/$dep" "/usr/lib/$dep" "/lib/$dep"; do
+            if [ -e "$cand" ]; then
+                mkdir -p "$INITDIR/usr/lib/x86_64-linux-gnu"
+                cp -Lf "$cand" "$INITDIR/usr/lib/x86_64-linux-gnu/$dep" 2>/dev/null || true
+                copy_deps "$cand" 2>/dev/null || true
+                break
+            fi
+        done
+    done
+}
 LOADER="$(readlink -f /lib64/ld-linux-x86-64.so.2 2>/dev/null || true)"
 if [ -n "$LOADER" ] && [ -f "$LOADER" ]; then
     mkdir -p "$INITDIR/lib64" "$INITDIR$(dirname "$LOADER")"
@@ -210,6 +228,7 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         mkdir -p "$INITDIR$(dirname "$lib")"
         cp -Lf "$lib" "$INITDIR$lib"
         copy_deps "$lib" 2>/dev/null || true
+        copy_needed "$lib"
     done
     # symlink-алиасы (libLLVM.so.18 -> libLLVM.so.18.1 и т.п.) — маленькие ссылки
     for l in /usr/lib/x86_64-linux-gnu/libgallium* /usr/lib/x86_64-linux-gnu/libLLVM*; do
@@ -225,6 +244,7 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         mkdir -p "$INITDIR$(dirname "$lib")"
         cp -Lf "$lib" "$INITDIR$lib"
         copy_deps "$lib" 2>/dev/null || true
+        copy_needed "$lib"
     done
     # библиотеки, которые Unity/Steam-подобные бинарники подгружают через dlopen
     for lib in \
@@ -245,6 +265,7 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         /usr/lib/x86_64-linux-gnu/libevdev.so.2 \
         /usr/lib/x86_64-linux-gnu/libepoxy.so.0 \
         /usr/lib/x86_64-linux-gnu/libinput.so.10 \
+        /usr/lib/x86_64-linux-gnu/libwacom.so.9 \
         /usr/lib/x86_64-linux-gnu/libudev.so.1 \
         /usr/lib/x86_64-linux-gnu/libcurl.so.4 \
         /usr/lib/x86_64-linux-gnu/libasound.so.2 \
@@ -263,6 +284,7 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         mkdir -p "$INITDIR$(dirname "$lib")"
         cp -Lf "$lib" "$INITDIR$lib"
         copy_deps "$lib" 2>/dev/null || true
+        copy_needed "$lib"
     done
     du -sh "$INITDIR/usr/lib/x86_64-linux-gnu" "$INITDIR/usr/lib/xorg" "$INITDIR/usr/share/X11" 2>/dev/null || true
 else
