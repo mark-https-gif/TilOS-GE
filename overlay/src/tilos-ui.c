@@ -23,6 +23,7 @@
 #include <linux/input.h>
 
 #include "tilos_panic_assets.h"  /* tilos_font8x16 */
+#include "tilos_console.h"
 
 #define MAX_GAMES 64
 #define MAX_DEV 16
@@ -388,6 +389,8 @@ static int launch_game(const char *path)
     pid_t pid;
     int st = 0;
 
+    /* вернуть консоли текстовый режим: сообщения tilos-launch/скриптов видны */
+    tilos_tty_graphics(0);
     if (fork() == 0) {
         setsid();
         int tty = open("/dev/tty1", O_RDWR);
@@ -399,6 +402,9 @@ static int launch_game(const char *path)
         _exit(127);
     }
     wait(&st);
+    /* после выхода приложения снова прячем fbcon за GUI */
+    tilos_tty_noecho();
+    tilos_tty_graphics(1);
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
@@ -421,6 +427,10 @@ int main(void)
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     signal(SIGCHLD, SIG_DFL);
+
+    /* клавиатура читается из /dev/input, поэтому эхо tty1 отключаем,
+     * а fbcon переводим в KD_GRAPHICS, чтобы не печатал поверх GUI */
+    tilos_tty_enter();
 
     fbfd = open("/dev/fb0", O_RDWR);
     if (fbfd < 0) { fprintf(stderr, "tilos-ui: no /dev/fb0\n"); return 1; }

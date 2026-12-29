@@ -23,6 +23,7 @@
 #include <linux/input.h>
 
 #include "tilos_panic_assets.h"
+#include "tilos_console.h"
 
 static unsigned char *fb;
 static int W, H, STRIDE, BPP, S;
@@ -461,6 +462,7 @@ int main(void)
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
 
+    tilos_tty_enter();
     fbfd = open("/dev/fb0", O_RDWR);
     if (fbfd < 0) return 1;
     if (ioctl(fbfd, FBIOGET_VSCREENINFO, &vi) < 0) return 1;
@@ -507,6 +509,7 @@ int main(void)
         }
     }
 
+    tilos_tty_graphics(0);
     munmap(fb, fbsize);
     close(fbfd);
     return 0;

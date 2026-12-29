@@ -16,6 +16,8 @@
 #include <linux/fb.h>
 #include <linux/input.h>
 
+#include "tilos_console.h"
+
 static unsigned char *fb;
 static int W, H, STRIDE, BPP;
 static int devs[16], dev_cnt;
@@ -65,6 +67,8 @@ int main(int argc, char **argv)
 
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
+
+    tilos_tty_enter();
 
     if (argc < 2) { fprintf(stderr, "usage: tilos-video <file>\n"); return 1; }
 
@@ -118,6 +122,7 @@ int main(int argc, char **argv)
 
     pclose(pipe);
     free(frame);
+    tilos_tty_graphics(0);
     munmap(fb, fbsize);
     close(fbfd);
     return 0;
