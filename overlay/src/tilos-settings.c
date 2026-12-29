@@ -186,6 +186,15 @@ static int scan_count;
 static int view_scan;
 static int view_hw;
 
+/* цвета темы (определены ниже, нужны и Hardware-экрану) */
+static unsigned int c_bg(void);
+static unsigned int c_bar(void);
+static unsigned int c_fg(void);
+static unsigned int c_muted(void);
+static unsigned int c_green(void);
+static unsigned int c_panel(void);
+static unsigned int c_sel(void);
+
 /* ---------------------------------------------------------- hardware */
 #define HW_MAX_ROWS 24
 #define HW_MAX_FANS 8
