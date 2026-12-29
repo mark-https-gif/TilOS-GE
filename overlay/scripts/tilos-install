@@ -1,0 +1,156 @@
+#!/bin/busybox sh
+# TilOS Gaming Edition - установщик на ext4-раздел (метка TILOSROOT).
+# Использование: tilos-install <block-device>
+#   - если передан раздел: форматируется он, ESP ищется на том же диске;
+#   - если передан весь диск: создаётся GPT (ESP 256M + TILOS ext4), всё стирается.
+set -e
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+DEV="$1"
+[ -b "$DEV" ] || { echo "ERROR: $DEV is not a block device"; exit 1; }
+
+NODE="${DEV##*/}"
+SYS="/sys/class/block/$NODE"
+REAL="$(readlink -f "$SYS" 2>/dev/null || echo "$SYS")"
+MOUNTED=0
+
+cleanup() {
+    [ "$MOUNTED" = "1" ] || true
+    umount /mnt/tilos-root 2>/dev/null || true
+    umount /mnt/tilos-esp 2>/dev/null || true
+    umount /mnt/tilos-linux 2>/dev/null || true
+}
+
+copy_rootfs() {
+    echo "Copying system files to target..."
+    ( cd / && tar -cf - bin etc init lib lib64 usr var apps games videos boot ) | tar -xf - -C /mnt/tilos-root
+    mkdir -p /mnt/tilos-root/proc /mnt/tilos-root/sys /mnt/tilos-root/dev \
+             /mnt/tilos-root/tmp /mnt/tilos-root/run /mnt/tilos-root/mnt/games \
+             /mnt/tilos-root/root /mnt/tilos-root/home /mnt/tilos-root/media \
+             /mnt/tilos-root/var/log /mnt/tilos-root/var/run
+    chmod 1777 /mnt/tilos-root/tmp 2>/dev/null || true
+}
+
+install_grub_files() {
+    # $1 = mountpoint of ESP
+    mkdir -p "$1/EFI/BOOT" "$1/EFI/TILOS"
+    cp /usr/share/tilos/grub-install.efi "$1/EFI/BOOT/BOOTX64.EFI"
+    cp /usr/share/tilos/grub-install.efi "$1/EFI/TILOS/BOOTX64.EFI"
+    [ -f /usr/share/tilos/MOK.cer ] && cp /usr/share/tilos/MOK.cer "$1/MOK.cer"
+}
+
+if [ -f "$SYS/partition" ]; then
+    IS_PART=1
+    PDIR="${REAL%/*}"
+    DISK_NAME="${PDIR##*/}"
+    DISK="/dev/$DISK_NAME"
+else
+    IS_PART=0
+    DISK="$DEV"
+    DISK_NAME="$NODE"
+fi
+
+echo "Target: $DEV (disk=$DISK, partition_mode=$IS_PART)"
+
+if [ "$IS_PART" = "0" ]; then
+    echo "WARNING: whole disk will be erased: $DISK"
+    parted -s -a optimal "$DISK" mklabel gpt
+    parted -s -a optimal "$DISK" mkpart ESP fat32 1MiB 257MiB
+    parted -s -a optimal "$DISK" set 1 esp on
+    parted -s -a optimal "$DISK" mkpart TILOS ext4 257MiB 100%
+    blockdev --rereadpt "$DISK" 2>/dev/null || true
+    partprobe "$DISK" 2>/dev/null || true
+    mdev -s 2>/dev/null || true
+    sleep 1
+    case "$DISK" in
+        *[0-9]) P1="${DISK}p1"; P2="${DISK}p2" ;;
+        *) P1="${DISK}1"; P2="${DISK}2" ;;
+    esac
+    [ -b "$P1" ] || { echo "ERROR: partition $P1 did not appear"; exit 1; }
+    [ -b "$P2" ] || { echo "ERROR: partition $P2 did not appear"; exit 1; }
+    echo "Formatting ESP and root..."
+    mkfs.vfat -F 32 -n TILOS_ESP "$P1" >/dev/null
+    mkfs.ext4 -F -L TILOSROOT "$P2" >/dev/null
+    mkdir -p /mnt/tilos-esp /mnt/tilos-root
+    mount -t vfat "$P1" /mnt/tilos-esp
+    mount -t ext4 "$P2" /mnt/tilos-root
+    install_grub_files /mnt/tilos-esp
+    copy_rootfs
+    sync
+    umount /mnt/tilos-root
+    umount /mnt/tilos-esp
+    echo "INSTALL OK: TilOS installed on $P2 (EFI: $P1)"
+    exit 0
+fi
+
+# --- установка на существующий раздел ---
+TARGET="$DEV"
+umount "$TARGET" 2>/dev/null || true
+echo "Formatting $TARGET as ext4 (label TILOSROOT)..."
+mkfs.ext4 -F -L TILOSROOT "$TARGET" >/dev/null
+mkdir -p /mnt/tilos-root /mnt/tilos-esp /mnt/tilos-linux
+mount -t ext4 "$TARGET" /mnt/tilos-root
+
+# ищем существующий ESP на том же диске
+ESP_DEV=""
+for p in /sys/class/block/${DISK_NAME}*; do
+    pnode="${p##*/}"
+    pdev="/dev/$pnode"
+    [ -b "$pdev" ] || continue
+    [ "$pdev" = "$TARGET" ] && continue
+    if mount -t vfat "$pdev" /mnt/tilos-esp 2>/dev/null; then
+        if [ -d /mnt/tilos-esp/EFI ]; then
+            ESP_DEV="$pdev"
+            break
+        fi
+        umount /mnt/tilos-esp 2>/dev/null || true
+    fi
+done
+if [ -z "$ESP_DEV" ]; then
+    echo "ERROR: EFI System Partition (FAT with /EFI) not found on $DISK"
+    umount /mnt/tilos-root 2>/dev/null || true
+    exit 1
+fi
+echo "Found ESP: $ESP_DEV"
+install_grub_files /mnt/tilos-esp
+
+# запись UEFI boot entry (если efivars доступны)
+if [ -d /sys/firmware/efi ]; then
+    mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+    espnode="${ESP_DEV##*/}"
+    espnum="${espnode##*[!0-9]}"
+    efibootmgr -c -d "$DISK" -p "${espnum:-1}" -L "TilOS" -l '\EFI\TILOS\BOOTX64.EFI' 2>/dev/null || true
+fi
+
+# добавляем пункт TilOS в GRUB существующей Linux-системы (если найдём)
+for p in /sys/class/block/${DISK_NAME}*; do
+    pnode="${p##*/}"
+    pdev="/dev/$pnode"
+    [ -b "$pdev" ] || continue
+    [ "$pdev" = "$TARGET" ] && continue
+    [ "$pdev" = "$ESP_DEV" ] && continue
+    if mount -t ext4 -o rw "$pdev" /mnt/tilos-linux 2>/dev/null; then
+        for gd in /mnt/tilos-linux/boot/grub /mnt/tilos-linux/boot/grub2 /mnt/tilos-linux/grub; do
+            if [ -d "$gd" ]; then
+                if ! grep -q "TilOS Gaming Edition" "$gd/custom.cfg" 2>/dev/null; then
+                    cat >> "$gd/custom.cfg" <<'EOF'
+
+menuentry "TilOS Gaming Edition" {
+    search --no-floppy --label --set=root TILOSROOT
+    linux /boot/tilos/vmlinuz root=LABEL=TILOSROOT rw init=/init quiet loglevel=0 splash vt.global_cursor_default=0 logo.nologo
+}
+EOF
+                    echo "Added TilOS entry to $gd/custom.cfg"
+                fi
+                break
+            fi
+        done
+        umount /mnt/tilos-linux 2>/dev/null || true
+    fi
+done
+
+copy_rootfs
+sync
+umount /mnt/tilos-root
+umount /mnt/tilos-esp 2>/dev/null || true
+echo "INSTALL OK: TilOS installed on $TARGET"

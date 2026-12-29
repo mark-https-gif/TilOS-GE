@@ -85,6 +85,33 @@ echo "== build kernel =="
 make -j"$NPROC" bzImage
 cp arch/x86/boot/bzImage "$OUT/vmlinuz"
 
+# ---------------------------------------------------------------- Secure Boot keys + kernel sign
+KEYDIR="${MOK_DIR:-$ROOT/keys}"
+mkdir -p "$KEYDIR"
+if [ ! -f "$KEYDIR/MOK.key" ] || [ ! -f "$KEYDIR/MOK.crt" ]; then
+    echo "== generate MOK keypair =="
+    openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
+        -keyout "$KEYDIR/MOK.key" -out "$KEYDIR/MOK.crt" \
+        -subj "/CN=TilOS Gaming Edition Secure Boot/" \
+        -addext "basicConstraints=critical,CA:FALSE" \
+        -addext "keyUsage=critical,digitalSignature" \
+        -addext "extendedKeyUsage=codeSigning" >/dev/null 2>&1
+fi
+openssl x509 -in "$KEYDIR/MOK.crt" -outform DER -out "$OUT/MOK.cer"
+
+# подпись ядра (EFI stub)
+SIGNED_VMLINUZ="$OUT/vmlinuz.signed"
+sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$SIGNED_VMLINUZ" "$OUT/vmlinuz"
+mv "$SIGNED_VMLINUZ" "$OUT/vmlinuz"
+
+# ---------------------------------------------------------------- GRUB install EFI (для установленной системы)
+echo "== grub install image =="
+cd "$WORK/grub-$GRUB_VER"
+INSTALL_MODS="${GRUB_INSTALL_MODULES:-part_gpt part_msdos fat ext2 gzio normal configfile search search_label search_fs_file test true echo linux}"
+./grub-mkimage -O x86_64-efi -o "$OUT/grub-install.efi" \
+    -p "/EFI/TILOS" -c "$ROOT/overlay/boot/grub/install.cfg" -d "$PWD/grub-core" $INSTALL_MODS
+sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$OUT/grub-install.signed.efi" "$OUT/grub-install.efi"
+
 # ---------------------------------------------------------------- initramfs
 echo "== initramfs =="
 INITDIR="$WORK/initramfs"
@@ -105,13 +132,15 @@ gcc -O2 -static -o "$INITDIR/usr/bin/tilos-mountgames" "$ROOT/overlay/src/tilos-
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-ntp" "$ROOT/overlay/src/tilos-ntp.c"
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-showlog" "$ROOT/overlay/src/tilos-showlog.c"
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-system" "$ROOT/overlay/src/tilos-system.c"
+gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-installer" "$ROOT/overlay/src/tilos-installer.c"
 cp "$ROOT/overlay/scripts/tilos-launch" "$INITDIR/usr/bin/tilos-launch"
 cp "$ROOT/overlay/scripts/tilos-emu" "$INITDIR/usr/bin/tilos-emu"
 cp "$ROOT/overlay/scripts/tilos-wifi" "$INITDIR/usr/bin/tilos-wifi"
 cp "$ROOT/overlay/scripts/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-udhcpc.sh"
 cp "$ROOT/overlay/scripts/tilos-timesync" "$INITDIR/usr/bin/tilos-timesync"
 cp "$ROOT/overlay/scripts/tilos-x11" "$INITDIR/usr/bin/tilos-x11"
-chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11"
+cp "$ROOT/overlay/scripts/tilos-install" "$INITDIR/usr/bin/tilos-install"
+chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11" "$INITDIR/usr/bin/tilos-install"
 mkdir -p "$INITDIR/games" "$INITDIR/apps" "$INITDIR/videos"
 cp "$ROOT/overlay/games/"* "$INITDIR/games/"
 cp "$ROOT/overlay/apps/"* "$INITDIR/apps/"
@@ -340,6 +369,23 @@ fi
 cp "$ROOT/overlay/initramfs/init" "$INITDIR/init"
 chmod +x "$INITDIR/init"
 
+# --- установщик: ядро, ключ MOK, GRUB-install и утилиты разметки/ФС ---
+mkdir -p "$INITDIR/boot/tilos" "$INITDIR/usr/share/tilos" "$INITDIR/usr/sbin" "$INITDIR/etc"
+cp "$OUT/vmlinuz" "$INITDIR/boot/tilos/vmlinuz"
+cp "$OUT/MOK.cer" "$INITDIR/usr/share/tilos/MOK.cer"
+cp "$OUT/grub-install.signed.efi" "$INITDIR/usr/share/tilos/grub-install.efi"
+for tool in mkfs.ext4 mkfs.vfat parted partprobe efibootmgr; do
+    bin="$(command -v "$tool" 2>/dev/null || ls /usr/sbin/$tool /sbin/$tool /usr/bin/$tool 2>/dev/null | head -1 || true)"
+    if [ -z "$bin" ]; then
+        echo "WARN: installer tool $tool not found"
+        continue
+    fi
+    cp -Lf "$bin" "$INITDIR/usr/sbin/$tool"
+    copy_deps "$bin" 2>/dev/null || true
+    copy_needed "$bin"
+done
+[ -f /etc/mke2fs.conf ] && cp /etc/mke2fs.conf "$INITDIR/etc/mke2fs.conf" || true
+
 python3 - "$ROOT/branding/background.png" "$INITDIR/usr/share/tilos/logo.rgb" <<'PY'
 import sys
 from PIL import Image
@@ -352,25 +398,6 @@ print("logo.rgb:", len(raw), "bytes")
 PY
 
 (cd "$INITDIR" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "$OUT/initrd.img")
-
-# ---------------------------------------------------------------- Secure Boot keys
-KEYDIR="${MOK_DIR:-$ROOT/keys}"
-mkdir -p "$KEYDIR"
-if [ ! -f "$KEYDIR/MOK.key" ] || [ ! -f "$KEYDIR/MOK.crt" ]; then
-    echo "== generate MOK keypair =="
-    openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
-        -keyout "$KEYDIR/MOK.key" -out "$KEYDIR/MOK.crt" \
-        -subj "/CN=TilOS Gaming Edition Secure Boot/" \
-        -addext "basicConstraints=critical,CA:FALSE" \
-        -addext "keyUsage=critical,digitalSignature" \
-        -addext "extendedKeyUsage=codeSigning" >/dev/null 2>&1
-fi
-openssl x509 -in "$KEYDIR/MOK.crt" -outform DER -out "$OUT/MOK.cer"
-
-# подпись ядра (EFI stub)
-SIGNED_VMLINUZ="$OUT/vmlinuz.signed"
-sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$SIGNED_VMLINUZ" "$OUT/vmlinuz"
-mv "$SIGNED_VMLINUZ" "$OUT/vmlinuz"
 
 # ---------------------------------------------------------------- GRUB EFI (memdisk)
 echo "== grub standalone image =="
