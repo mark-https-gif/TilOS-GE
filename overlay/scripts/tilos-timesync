@@ -2,7 +2,10 @@
 # TilOS time sync: RTC -> system clock, затем NTP (если есть сеть) -> RTC.
 hwclock -s 2>/dev/null || hwclock -s -u 2>/dev/null || true
 if ip route 2>/dev/null | grep -q default; then
-    ntpd -q -n -p 1.1.1.1 -p 8.8.8.8 -p time.google.com 2>/dev/null
+    # busybox без ntpd — свой маленький SNTP-клиент
+    if [ -x /usr/bin/tilos-ntp ]; then
+        /usr/bin/tilos-ntp 1.1.1.1 8.8.8.8 162.159.200.1 216.239.35.0 2>/dev/null
+    fi
     hwclock -w 2>/dev/null || true
 fi
 exit 0
