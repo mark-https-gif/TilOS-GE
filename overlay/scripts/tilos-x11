@@ -12,33 +12,52 @@ mkdir -p /tmp/.X11-unix /tmp /var/lib/xkb
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
 CONF=/tmp/xorg.conf
 
-# PCI-адрес видеокарты (fbdev-драйвер отказывается открывать PCI-framebuffer
-# без BusID: "/sys/class/graphics/fb0 -> .../devices/pci...").
+# Если есть DRM-карта (/dev/dri/card0) — используем современный modesetting.
+# Иначе fbdev; для PCI-фреймбуфера fbdev требует BusID, иначе отказывается
+# открывать "/sys/class/graphics/fb0 -> .../devices/pci...".
+DRM_MODE=0
+[ -e /dev/dri/card0 ] && DRM_MODE=1
 PCI_BUSID=""
 BDF=""
-if [ -e /sys/class/graphics/fb0/device ]; then
-    target="$(readlink -f /sys/class/graphics/fb0/device 2>/dev/null || true)"
-    case "$target" in
-        *pci*) BDF="$(basename "$target")" ;;
-    esac
-fi
-if [ -z "$BDF" ]; then
-    for d in /sys/bus/pci/devices/*; do
-        if [ -e "$d/graphics/fb0" ]; then BDF="$(basename "$d")"; break; fi
+find_bdf() {
+    tmp="$1"
+    while [ -n "$tmp" ] && [ "$tmp" != "/" ]; do
+        b="${tmp##*/}"
+        case "$b" in
+            [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F].[0-9a-fA-F])
+                BDF="$b"; return 0 ;;
+            [0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F].[0-9a-fA-F])
+                BDF="$b"; return 0 ;;
+        esac
+        tmp="${tmp%/*}"
     done
-fi
-if [ -n "$BDF" ]; then
-    case "$BDF" in
-        *:*:*) BDF="${BDF#*:}" ;;   # отбросить domain 0000:
-    esac
-    bus="${BDF%%:*}"
-    rest="${BDF#*:}"
-    dev="${rest%%.*}"
-    func="${rest#*.}"
-    PCI_BUSID="PCI:${bus}:${dev}:${func}"
+    return 1
+}
+if [ "$DRM_MODE" = "0" ]; then
+    for link in /sys/class/graphics/fb0/device /sys/class/graphics/fb0 /sys/bus/pci/devices/*/graphics/fb0; do
+        [ -L "$link" ] || [ -e "$link" ] || continue
+        tgt="$(readlink "$link" 2>/dev/null || true)"
+        [ -n "$tgt" ] && find_bdf "$tgt" && break
+    done
+    if [ -z "$BDF" ]; then
+        for d in /sys/bus/pci/devices/*; do
+            [ -e "$d/graphics/fb0" ] || continue
+            BDF="${d##*/}"; break
+        done
+    fi
+    if [ -n "$BDF" ]; then
+        case "$BDF" in
+            *:*:*) BDF="${BDF#*:}" ;;   # отбросить domain 0000:
+        esac
+        bus="${BDF%%:*}"
+        rest="${BDF#*:}"
+        dev="${rest%%.*}"
+        func="${rest#*.}"
+        PCI_BUSID="PCI:${bus}:${dev}:${func}"
+    fi
 fi
 
-# собираем конфиг: fbdev + evdev для всех /dev/input/event*
+# собираем конфиг: modesetting/fbdev + evdev для всех /dev/input/event*
 i=0
 {
     echo 'Section "ServerLayout"'
@@ -58,12 +77,16 @@ i=0
     echo 'EndSection'
     echo 'Section "Device"'
     echo '    Identifier "Card0"'
-    echo '    Driver "fbdev"'
-    if [ -n "$PCI_BUSID" ]; then
-        echo "    BusID \"$PCI_BUSID\""
+    if [ "$DRM_MODE" = "1" ]; then
+        echo '    Driver "modesetting"'
+    else
+        echo '    Driver "fbdev"'
+        if [ -n "$PCI_BUSID" ]; then
+            echo "    BusID \"$PCI_BUSID\""
+        fi
+        echo '    Option "fbdev" "/dev/fb0"'
+        echo '    Option "ShadowFB" "true"'
     fi
-    echo '    Option "fbdev" "/dev/fb0"'
-    echo '    Option "ShadowFB" "true"'
     echo 'EndSection'
     echo 'Section "Screen"'
     echo '    Identifier "Screen0"'
@@ -100,6 +123,17 @@ save_logs() {
     mkdir -p /mnt/games 2>/dev/null
     cat /tmp/xorg.log > /mnt/games/tilos-xorg.log 2>/dev/null
     cat /tmp/unity.log > /mnt/games/tilos-unity.log 2>/dev/null
+    {
+        echo "DRM_MODE=$DRM_MODE PCI_BUSID=$PCI_BUSID"
+        echo "=== xorg.conf ==="
+        cat /tmp/xorg.conf 2>/dev/null
+        echo "=== graphics ==="
+        ls -l /sys/class/graphics 2>&1
+        ls -l /sys/class/graphics/fb0 2>&1
+        ls -l /sys/class/graphics/fb0/device 2>&1
+        echo "=== dri ==="
+        ls -l /dev/dri 2>&1
+    } > /mnt/games/tilos-x11-diag.txt 2>&1
     sync
 }
 
