@@ -451,6 +451,19 @@ static void draw_boot_logo(void)
 static char last_media_warn[128];
 static char media_warn_msg[128];
 
+static void draw_disk_warning(void)
+{
+    int S = scale;
+    int pw = 680 * S, ph = 140 * S;
+    int x = (W - pw) / 2, y = (H - ph) / 2;
+    draw_background();
+    rect(x, y, pw, ph, 0x00101820);
+    frame(x, y, pw, ph, 2, 0x00ff5050);
+    text_c(W / 2, y + 28 * S, "UNSUPPORTED DISK FORMAT", 0x00ff5050);
+    text_c(W / 2, y + 68 * S, media_warn_msg, 0x00f0f4f8);
+    text_c(W / 2, y + 98 * S, "Insert a TILOSGAMES disk with TILOS.ICO marker", 0x0090a0b0);
+}
+
 static int check_media_warning(void)
 {
     FILE *f = fopen("/tmp/tilos-media-warning", "r");
@@ -537,7 +550,7 @@ int main(void)
             if (++media_tick >= 10) {
                 media_tick = 0;
                 if (check_media_warning()) {
-                    draw_message("UNSUPPORTED DISK FORMAT", media_warn_msg);
+                    draw_disk_warning();
                     sleep(4);
                     draw_ui(sel);
                 }
