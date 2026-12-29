@@ -17,18 +17,8 @@ dmesg -n 1 2>/dev/null
 # время: RTC -> системные часы, затем NTP если есть сеть
 [ -x /usr/bin/tilos-timesync ] && /usr/bin/tilos-timesync
 
-# раздел с играми TILOSGAMES (флешка) -> /games
-for dev in /dev/sd* /dev/vd* /dev/mmcblk*p*; do
-    [ -b "$dev" ] || continue
-    if blkid "$dev" 2>/dev/null | grep -q 'TILOSGAMES'; then
-        if mount -t vfat -o rw "$dev" /games 2>/dev/null; then
-            continue
-        fi
-        if mount -t exfat -o rw "$dev" /games 2>/dev/null; then
-            continue
-        fi
-    fi
-done
+# раздел/диск с играми TILOSGAMES (метка FAT) -> /games
+[ -x /usr/bin/tilos-mountgames ] && /usr/bin/tilos-mountgames
 
 # логотип на VT1 (фреймбуфер)
 if [ -e /dev/fb0 ] && [ -x /usr/bin/tilos-splash ]; then
