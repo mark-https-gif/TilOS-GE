@@ -108,7 +108,8 @@ cp "$ROOT/overlay/scripts/tilos-emu" "$INITDIR/usr/bin/tilos-emu"
 cp "$ROOT/overlay/scripts/tilos-wifi" "$INITDIR/usr/bin/tilos-wifi"
 cp "$ROOT/overlay/scripts/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-udhcpc.sh"
 cp "$ROOT/overlay/scripts/tilos-timesync" "$INITDIR/usr/bin/tilos-timesync"
-chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync"
+cp "$ROOT/overlay/scripts/tilos-x11" "$INITDIR/usr/bin/tilos-x11"
+chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11"
 mkdir -p "$INITDIR/games" "$INITDIR/apps" "$INITDIR/videos"
 cp "$ROOT/overlay/games/"* "$INITDIR/games/"
 cp "$ROOT/overlay/apps/"* "$INITDIR/apps/"
@@ -142,6 +143,92 @@ echo "tools: iw=$IW wpa=$WPA ffmpeg=$FFMPEG"
 copy_deps "$IW" "$WPA" "$FFMPEG" 2>/dev/null || true
 mkdir -p "$INITDIR/etc/ssl/certs"
 cp -n /etc/ssl/certs/ca-certificates.crt "$INITDIR/etc/ssl/certs/" 2>/dev/null || true
+
+# --- X11 + программный OpenGL (Xorg fbdev + Mesa swrast/llvmpipe) ---
+XORG="$(command -v Xorg || ls /usr/lib/xorg/Xorg /usr/bin/Xorg 2>/dev/null | head -1 || true)"
+if [ -n "$XORG" ] && [ -f "$XORG" ]; then
+    echo "xorg: $XORG"
+    mkdir -p "$INITDIR/usr/lib/xorg" "$INITDIR/usr/lib/xorg/modules" \
+             "$INITDIR/usr/share/X11" "$INITDIR/var/lib/xkb" "$INITDIR/etc/X11"
+    cp -Lf "$XORG" "$INITDIR/usr/lib/xorg/Xorg"
+    if [ -d /usr/lib/xorg/modules ]; then
+        cp -a /usr/lib/xorg/modules/. "$INITDIR/usr/lib/xorg/modules/" 2>/dev/null || true
+    fi
+    if [ -d /usr/share/X11/xkb ]; then
+        cp -a /usr/share/X11/xkb "$INITDIR/usr/share/X11/" 2>/dev/null || true
+    fi
+    XKBCOMP="$(command -v xkbcomp || true)"
+    if [ -n "$XKBCOMP" ] && [ -x "$XKBCOMP" ]; then
+        cp -Lf "$XKBCOMP" "$INITDIR/usr/bin/xkbcomp"
+        copy_deps "$XKBCOMP" 2>/dev/null || true
+    fi
+    # зависимости самого Xorg и всех его модулей (драйверы, glx, fb/exa/shadow...)
+    copy_deps "$XORG" 2>/dev/null || true
+    if [ -d /usr/lib/xorg/modules ]; then
+        find /usr/lib/xorg/modules -name '*.so' -print0 2>/dev/null | while IFS= read -r -d '' so; do
+            copy_deps "$so" 2>/dev/null || true
+        done
+    fi
+    # Mesa: GL/GLX/EGL/GLES + программный растеризатор swrast/llvmpipe
+    for lib in \
+        /usr/lib/x86_64-linux-gnu/libGL.so.1 \
+        /usr/lib/x86_64-linux-gnu/libGLX.so.0 \
+        /usr/lib/x86_64-linux-gnu/libGLdispatch.so.0 \
+        /usr/lib/x86_64-linux-gnu/libOpenGL.so.0 \
+        /usr/lib/x86_64-linux-gnu/libGLX_mesa.so.0 \
+        /usr/lib/x86_64-linux-gnu/libEGL.so.1 \
+        /usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0 \
+        /usr/lib/x86_64-linux-gnu/libGLESv2.so.2 \
+        /usr/lib/x86_64-linux-gnu/libgbm.so.1 \
+        /usr/lib/x86_64-linux-gnu/libglapi.so.0 \
+        /usr/lib/x86_64-linux-gnu/libGLU.so.1 \
+        /usr/lib/x86_64-linux-gnu/dri/swrast_dri.so \
+        /usr/lib/x86_64-linux-gnu/dri/kms_swrast_dri.so; do
+        [ -e "$lib" ] || continue
+        mkdir -p "$INITDIR$(dirname "$lib")"
+        cp -Lf "$lib" "$INITDIR$lib"
+        copy_deps "$lib" 2>/dev/null || true
+    done
+    # библиотеки, которые Unity/Steam-подобные бинарники подгружают через dlopen
+    for lib in \
+        /usr/lib/x86_64-linux-gnu/libX11.so.6 \
+        /usr/lib/x86_64-linux-gnu/libXext.so.6 \
+        /usr/lib/x86_64-linux-gnu/libXfixes.so.3 \
+        /usr/lib/x86_64-linux-gnu/libXcursor.so.1 \
+        /usr/lib/x86_64-linux-gnu/libXrandr.so.2 \
+        /usr/lib/x86_64-linux-gnu/libXi.so.6 \
+        /usr/lib/x86_64-linux-gnu/libXinerama.so.1 \
+        /usr/lib/x86_64-linux-gnu/libXrender.so.1 \
+        /usr/lib/x86_64-linux-gnu/libXss.so.1 \
+        /usr/lib/x86_64-linux-gnu/libXtst.so.6 \
+        /usr/lib/x86_64-linux-gnu/libXxf86vm.so.1 \
+        /usr/lib/x86_64-linux-gnu/libxkbcommon.so.0 \
+        /usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0 \
+        /usr/lib/x86_64-linux-gnu/libasound.so.2 \
+        /usr/lib/x86_64-linux-gnu/libpulse.so.0 \
+        /usr/lib/x86_64-linux-gnu/libpulse-simple.so.0 \
+        /usr/lib/x86_64-linux-gnu/libgtk-3.so.0 \
+        /usr/lib/x86_64-linux-gnu/libgdk-3.so.0 \
+        /usr/lib/x86_64-linux-gnu/libgobject-2.0.so.0 \
+        /usr/lib/x86_64-linux-gnu/libglib-2.0.so.0 \
+        /usr/lib/x86_64-linux-gnu/libdbus-1.so.3 \
+        /usr/lib/x86_64-linux-gnu/libudev.so.1 \
+        /usr/lib/x86_64-linux-gnu/libnss3.so \
+        /usr/lib/x86_64-linux-gnu/libnspr4.so \
+        /usr/lib/x86_64-linux-gnu/libstdc++.so.6 \
+        /usr/lib/x86_64-linux-gnu/libanl.so.1 \
+        /usr/lib/x86_64-linux-gnu/libresolv.so.2 \
+        /usr/lib/x86_64-linux-gnu/libnss_files.so.2 \
+        /usr/lib/x86_64-linux-gnu/libnss_dns.so.2; do
+        [ -e "$lib" ] || continue
+        mkdir -p "$INITDIR$(dirname "$lib")"
+        cp -Lf "$lib" "$INITDIR$lib"
+        copy_deps "$lib" 2>/dev/null || true
+    done
+    du -sh "$INITDIR/usr/lib/x86_64-linux-gnu" "$INITDIR/usr/lib/xorg" "$INITDIR/usr/share/X11" 2>/dev/null || true
+else
+    echo "WARN: Xorg not found on runner — X11/GL stack skipped"
+fi
 
 # --- прошивки Wi-Fi ---
 if [ -d /lib/firmware ]; then

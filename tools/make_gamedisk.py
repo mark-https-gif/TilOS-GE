@@ -28,9 +28,10 @@ NUM_FATS = 2
 LABEL = b"TILOSGAMES "
 
 LAUNCH_SCRIPT = b"""#!/bin/busybox sh
-# TilOS Gaming Edition - Escape From Eric (Linux Mono)
+# TilOS Gaming Edition - Escape From Eric (Linux Mono, X11 + software OpenGL)
 d="$(dirname "$0")/EscapeFromEric"
-cd "$d" && exec ./EscapeFromEric.x86_64 "$@"
+cd "$d" || exit 1
+exec /usr/bin/tilos-x11 ./EscapeFromEric.x86_64 -force-glcore "$@"
 """
 LICENSE = b"1111111111111110\n"
 FAKE_LICENSE = b"UNSIGNED-FAKE-LICENSE\n"

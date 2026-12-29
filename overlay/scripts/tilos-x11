@@ -1,0 +1,92 @@
+#!/bin/busybox sh
+# TilOS X11 wrapper: запускает Xorg на /dev/fb0 (fbdev) + программный OpenGL
+# (Mesa swrast/llvmpipe) и выполняет переданную команду внутри X-сессии.
+# Использование: tilos-x11 <команда> [аргументы...]
+
+[ $# -ge 1 ] || { echo "usage: tilos-x11 <command> [args...]"; exit 1; }
+XORG="/usr/lib/xorg/Xorg"
+[ -x "$XORG" ] || XORG="$(command -v Xorg 2>/dev/null || true)"
+[ -x "$XORG" ] || { echo "tilos-x11: Xorg не найден"; exit 1; }
+
+mkdir -p /tmp/.X11-unix /tmp /var/lib/xkb
+rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+CONF=/tmp/xorg.conf
+
+# собираем конфиг: fbdev + evdev для всех /dev/input/event*
+i=0
+{
+    echo 'Section "ServerLayout"'
+    echo '    Identifier "TilOS"'
+    echo '    Screen 0 "Screen0"'
+    for ev in /dev/input/event*; do
+        [ -e "$ev" ] || continue
+        echo "    InputDevice \"Input$i\" \"SendCoreEvents\""
+        i=$((i+1))
+    done
+    echo 'EndSection'
+    echo 'Section "ServerFlags"'
+    echo '    Option "AutoAddDevices" "off"'
+    echo 'EndSection'
+    echo 'Section "Files"'
+    echo '    ModulePath "/usr/lib/xorg/modules"'
+    echo 'EndSection'
+    echo 'Section "Device"'
+    echo '    Identifier "Card0"'
+    echo '    Driver "fbdev"'
+    echo '    Option "fbdev" "/dev/fb0"'
+    echo '    Option "ShadowFB" "true"'
+    echo 'EndSection'
+    echo 'Section "Screen"'
+    echo '    Identifier "Screen0"'
+    echo '    Device "Card0"'
+    echo '    DefaultDepth 24'
+    echo '    SubSection "Display"'
+    echo '        Depth 24'
+    echo '        Modes "1024x768" "1280x720" "1920x1080" "800x600"'
+    echo '    EndSubSection'
+    echo 'EndSection'
+} > "$CONF"
+
+i=0
+for ev in /dev/input/event*; do
+    [ -e "$ev" ] || continue
+    cat >> "$CONF" <<EOF
+Section "InputDevice"
+    Identifier "Input$i"
+    Driver "evdev"
+    Option "Device" "$ev"
+EndSection
+EOF
+    i=$((i+1))
+done
+
+export DISPLAY=:0
+export HOME=/tmp
+export XDG_RUNTIME_DIR=/tmp
+export LIBGL_ALWAYS_SOFTWARE=1
+export GALLIUM_DRIVER=llvmpipe
+export MESA_LOADER_DRIVER_OVERRIDE=swrast
+
+"$XORG" :0 -noreset -nolisten tcp -novtswitch -config "$CONF" -logfile /tmp/xorg.log >/dev/null 2>&1 &
+XPID=$!
+
+i=0
+while [ $i -lt 15 ]; do
+    [ -e /tmp/.X11-unix/X0 ] && break
+    sleep 1
+    i=$((i+1))
+done
+
+if [ ! -e /tmp/.X11-unix/X0 ]; then
+    echo "tilos-x11: Xorg не запустился"
+    tail -n 8 /tmp/xorg.log 2>/dev/null
+    kill $XPID 2>/dev/null
+    exit 1
+fi
+
+"$@"
+RC=$?
+kill $XPID 2>/dev/null
+wait $XPID 2>/dev/null
+rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+exit $RC
