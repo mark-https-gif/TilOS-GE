@@ -2,9 +2,11 @@
 """Создаёт FAT32-образ диска TILOSGAMES.img для TilOS Gaming Edition.
 
 Кладёт в корень (в TilOS он монтируется в /games):
-  EscapeFromEric.tilos   — скрипт запуска игры
-  EscapeFromEric.lic     — лицензия (16 hex-цифр, делится на 16)
-  EscapeFromEric/        — файлы Unity-сборки Linux Mono
+  EscapeFromEric.tilos      — скрипт запуска игры
+  EscapeFromEric.lic        — ФЕЙКОВАЯ неподписанная лицензия (не действует)
+  EscapeFromEric.open.lic   — открытая лицензия, подписана нами (действует)
+  README-licenses.txt       — пояснение по лицензиям
+  EscapeFromEric/           — файлы Unity-сборки Linux Mono
 
 Использование:
   python tools/make_gamedisk.py [game_dir] [out_img] [size_mb]
@@ -31,6 +33,12 @@ d="$(dirname "$0")/EscapeFromEric"
 cd "$d" && exec ./EscapeFromEric.x86_64 "$@"
 """
 LICENSE = b"1111111111111110\n"
+FAKE_LICENSE = b"UNSIGNED-FAKE-LICENSE\n"
+README_LICENSES = (
+    b"TilOS Gaming Edition - licenses\r\n"
+    b"EscapeFromEric.lic      = fake / unsigned license (INVALID, does not launch)\r\n"
+    b"EscapeFromEric.open.lic = open license signed by TITEL (VALID, launches game)\r\n"
+)
 
 
 def short_name_for(name, used):
@@ -301,7 +309,7 @@ def add_tree(img, path, name, used_names, parent_cluster):
         entries = [make_dot_entry(".", c), make_dot_entry("..", parent_cluster)]
         sub_used = set()
         for child in sorted(os.listdir(path)):
-            if "BackUpThisFolder" in child:
+            if "BackUpThisFolder" in child or child.lower().endswith(".lic"):
                 continue
             cp = os.path.join(path, child)
             entries.extend(add_tree(img, cp, child, sub_used, c))
@@ -335,21 +343,20 @@ def main():
 
     root_names = set()
     root_entries = []
-    # скрипт запуска и лицензия
-    root_entries += make_dir_entry(
-        "EscapeFromEric.tilos",
-        short_name_for("EscapeFromEric.tilos", root_names),
-        0x20,
-        img.alloc(LAUNCH_SCRIPT),
-        len(LAUNCH_SCRIPT),
-    )
-    root_entries += make_dir_entry(
-        "EscapeFromEric.lic",
-        short_name_for("EscapeFromEric.lic", root_names),
-        0x20,
-        img.alloc(LICENSE),
-        len(LICENSE),
-    )
+    # скрипт запуска, фейковая (неподписанная) и открытая (подписанная) лицензии
+    for fname, data in (
+        ("EscapeFromEric.tilos", LAUNCH_SCRIPT),
+        ("EscapeFromEric.lic", FAKE_LICENSE),
+        ("EscapeFromEric.open.lic", LICENSE),
+        ("README-licenses.txt", README_LICENSES),
+    ):
+        root_entries += make_dir_entry(
+            fname,
+            short_name_for(fname, root_names),
+            0x20,
+            img.alloc(data),
+            len(data),
+        )
 
     # каталог игры
     game = os.path.join(ROOT, "game_files")

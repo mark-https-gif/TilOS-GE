@@ -3,42 +3,58 @@
 #
 # Лицензия: файл рядом с игрой с тем же именем и расширением .lic
 # (например, /games/TilOS Pong.lic). Внутри — 16 шестнадцатеричных цифр
-# (0-9, a-f), все разные (ровно по одной каждой) — это число в hex.
+# (0-9, a-f) — это число в hex (наша подпись/номер лицензии).
 # Игра запускается, только если число делится на 16.
 # В hex число делится на 16 тогда и только тогда, когда последняя цифра — 0.
+# Неподписанный/фейковый .lic (не 16 hex или не делится на 16) не действует;
+# рядом может лежать действующая открытая лицензия <имя>.open.lic — она
+# проверяется, если основной .lic не прошёл.
 #
 # Использование: tilos-launch <путь_к_игре>
 
 g="$1"
 [ -f "$g" ] || { echo "tilos-launch: файл не найден: $g"; exit 1; }
 
-check_license() {
-    game="$1"
-    base="${game%.*}"
-    lic="$base.lic"
-    [ -f "$lic" ] || lic="${game}.lic"
-    if [ ! -f "$lic" ]; then
-        echo "TILOS LICENSE: файл лицензии не найден ($lic)"
-        return 1
-    fi
-
+check_license_file() {
+    lic="$1"
     # только hex-цифры из файла, в нижнем регистре
     num=$(tr -cd '0-9a-fA-F' < "$lic" | tr 'A-F' 'a-f')
     len=${#num}
     if [ "$len" -ne 16 ]; then
-        echo "TILOS LICENSE: нужно 16 цифр, найдено $len"
+        echo "TILOS LICENSE: недействительна/не подписана ($lic): нужно 16 hex, найдено $len"
         return 1
     fi
 
     # число (hex) делится на 16  =>  последняя цифра 0
     last=$(echo "$num" | tail -c 2)
     if [ "$last" != "0" ]; then
-        echo "TILOS LICENSE: номер не делится на 16 — запуск запрещён"
+        echo "TILOS LICENSE: недействительна ($lic): номер не делится на 16 — запуск запрещён"
         return 1
     fi
 
-    echo "TILOS LICENSE: OK ($num)"
+    echo "TILOS LICENSE: OK ($num) [$lic]"
     return 0
+}
+
+check_license() {
+    game="$1"
+    base="${game%.*}"
+    found=0
+
+    # Сначала основной .lic (фейковый/неподписанный не пройдёт),
+    # затем открытая лицензия рядом: <имя>.open.lic / <файл>.lic / <файл>.open.lic
+    for lic in "$base.lic" "$base.open.lic" "$game.lic" "$game.open.lic"; do
+        [ -f "$lic" ] || continue
+        found=1
+        if check_license_file "$lic"; then
+            return 0
+        fi
+    done
+
+    if [ "$found" -eq 0 ]; then
+        echo "TILOS LICENSE: файл лицензии не найден ($base.lic / $base.open.lic)"
+    fi
+    return 1
 }
 
 case "$g" in
