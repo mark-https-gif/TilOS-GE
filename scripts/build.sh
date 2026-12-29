@@ -199,10 +199,11 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         cp -Lf "$lib" "$INITDIR$lib"
         copy_deps "$lib" 2>/dev/null || true
     done
-    # gallium/LLVM — могут подгружаться Mesa динамически (dlopen), поэтому копируем явно.
-    # Только regular files: копирование symlink-алиасов через cp -L даёт дубли по 100+ МБ.
+    # gallium — могут подгружаться Mesa динамически (dlopen), поэтому копируем явно.
+    # libLLVM НЕ копируем глобом (на runner'е их несколько версий по 100+ МБ):
+    # нужную версию подтянет copy_deps из ldd самого libgallium.
     for lib in $(find /usr/lib/x86_64-linux-gnu -maxdepth 1 -type f \
-                 \( -name 'libgallium*.so*' -o -name 'libLLVM*.so*' \) 2>/dev/null); do
+                 -name 'libgallium*.so*' 2>/dev/null); do
         [ -e "$lib" ] || continue
         mkdir -p "$INITDIR$(dirname "$lib")"
         cp -Lf "$lib" "$INITDIR$lib"

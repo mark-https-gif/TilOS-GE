@@ -67,6 +67,12 @@ export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 export MESA_LOADER_DRIVER_OVERRIDE=swrast
 
+save_logs() {
+    mkdir -p /mnt/games 2>/dev/null
+    cp /tmp/xorg.log /mnt/games/tilos-xorg.log 2>/dev/null
+    cp /tmp/unity.log /mnt/games/tilos-unity.log 2>/dev/null
+}
+
 "$XORG" :0 -noreset -nolisten tcp -novtswitch -config "$CONF" -logfile /tmp/xorg.log >/dev/null 2>&1 &
 XPID=$!
 
@@ -80,6 +86,7 @@ done
 if [ ! -e /tmp/.X11-unix/X0 ]; then
     echo "tilos-x11: Xorg не запустился"
     tail -n 12 /tmp/xorg.log 2>/dev/null
+    save_logs
     kill $XPID 2>/dev/null
     sleep 8   # чтобы успеть увидеть лог на экране
     exit 1
@@ -87,6 +94,7 @@ fi
 
 "$@"
 RC=$?
+save_logs
 kill $XPID 2>/dev/null
 wait $XPID 2>/dev/null
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
