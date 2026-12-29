@@ -1,4 +1,7 @@
-/* TilOS Gaming Edition — поиск и монтирование раздела/диска TILOSGAMES в /games.
+/* TilOS Gaming Edition — поиск и монтирование раздела/диска TILOSGAMES в /mnt/games.
+ *
+ * Монтируем в /mnt/games, а не в /games, чтобы не затереть встроенные игры
+ * (TilOS Pong) из initramfs. tilos-ui ищет игры в /games, /apps и /mnt/games.
  *
  * BusyBox в initramfs не содержит applet blkid, поэтому метку FAT32 проверяем
  * сами по загрузочному сектору (offset 71 для FAT32, 43 для FAT12/16) и
@@ -38,9 +41,11 @@ static int is_tilosgames_fat(const char *dev)
 
 int main(void)
 {
-    DIR *d = opendir("/sys/class/block");
+    DIR *d;
     struct dirent *de;
 
+    mkdir("/mnt/games", 0755);
+    d = opendir("/sys/class/block");
     if (!d)
         return 1;
     while ((de = readdir(d)) != NULL) {
@@ -58,11 +63,11 @@ int main(void)
             continue;
         if (!is_tilosgames_fat(dev))
             continue;
-        if (mount(dev, "/games", "vfat", 0, "rw") == 0) {
+        if (mount(dev, "/mnt/games", "vfat", 0, "rw") == 0) {
             closedir(d);
             return 0;
         }
-        if (mount(dev, "/games", "exfat", 0, "rw") == 0) {
+        if (mount(dev, "/mnt/games", "exfat", 0, "rw") == 0) {
             closedir(d);
             return 0;
         }

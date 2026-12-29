@@ -17,7 +17,7 @@ dmesg -n 1 2>/dev/null
 # время: RTC -> системные часы, затем NTP если есть сеть
 [ -x /usr/bin/tilos-timesync ] && /usr/bin/tilos-timesync
 
-# раздел/диск с играми TILOSGAMES (метка FAT) -> /games
+# раздел/диск с играми TILOSGAMES (метка FAT) -> /mnt/games
 [ -x /usr/bin/tilos-mountgames ] && /usr/bin/tilos-mountgames
 
 # логотип на VT1 (фреймбуфер)

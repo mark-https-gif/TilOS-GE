@@ -120,6 +120,12 @@ static void add_dir(const char *dirpath)
             size_t l = strlen(de->d_name);
             if (l > 4 && strcasecmp(de->d_name + l - 4, ".lic") == 0) continue;
         }
+        {
+            char full[512];
+            struct stat st;
+            snprintf(full, sizeof(full), "%s/%s", dirpath, de->d_name);
+            if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) continue; /* папка с файлами игры, не плитка */
+        }
         snprintf(games[game_count], sizeof(games[0]), "%s/%s", dirpath, de->d_name);
         game_count++;
     }
@@ -131,6 +137,7 @@ static void load_games(void)
     game_count = 0;
     add_dir("/games");
     add_dir("/apps");
+    add_dir("/mnt/games");
 
     /* сортировка по имени */
     int i, j;
