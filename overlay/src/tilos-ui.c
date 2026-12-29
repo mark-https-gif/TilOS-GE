@@ -197,8 +197,10 @@ static void handle_key(unsigned int code, int value)
         want_right = 1; break;
     case KEY_ENTER: case KEY_SPACE: case BTN_SOUTH:
         want_a = 1; break;
-    case KEY_ESC: case BTN_START: case BTN_EAST:
+    case KEY_ESC: case BTN_START:
         want_start = 1; break;
+    case BTN_EAST:
+        break; /* B = back: на главном экране возвращаться некуда */
     default: break;
     }
 }
@@ -510,12 +512,26 @@ int main(void)
         if (want_a) {
             want_a = 0;
             if (game_count) {
+                int rc;
                 draw_message("STARTING...", games[sel]);
                 usleep(300000);
-                launch_game(games[sel]);
+                rc = launch_game(games[sel]);
                 load_theme();
                 load_games();
                 if (sel >= game_count) sel = game_count ? game_count - 1 : 0;
+                if (rc == 10) {
+                    draw_message("NO LICENSE", "put .lic or .open.lic next to the game");
+                    sleep(3);
+                } else if (rc == 11) {
+                    draw_message("LICENSE INVALID", "fake/unsigned .lic rejected - use valid .open.lic");
+                    sleep(3);
+                } else if (rc == 12) {
+                    draw_message("LICENSE INVALID", "license number is not divisible by 16");
+                    sleep(3);
+                } else if (rc != 0) {
+                    draw_message("GAME FAILED", "open Diagnostics / Logs for details");
+                    sleep(3);
+                }
                 draw_ui(sel);
             }
         }

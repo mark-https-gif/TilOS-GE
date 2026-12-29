@@ -22,6 +22,7 @@ check_license_file() {
     len=${#num}
     if [ "$len" -ne 16 ]; then
         echo "TILOS LICENSE: недействительна/не подписана ($lic): нужно 16 hex, найдено $len"
+        FAILCODE=11
         return 1
     fi
 
@@ -29,6 +30,7 @@ check_license_file() {
     last=$(echo "$num" | tail -c 2)
     if [ "$last" != "0" ]; then
         echo "TILOS LICENSE: недействительна ($lic): номер не делится на 16 — запуск запрещён"
+        FAILCODE=12
         return 1
     fi
 
@@ -53,17 +55,19 @@ check_license() {
 
     if [ "$found" -eq 0 ]; then
         echo "TILOS LICENSE: файл лицензии не найден ($base.lic / $base.open.lic)"
+        FAILCODE=10
     fi
     return 1
 }
 
+FAILCODE=1
 case "$g" in
     /apps/*)
         ;;
     *)
         if ! check_license "$g"; then
             sleep 3
-            exit 1
+            exit "${FAILCODE:-1}"
         fi
         ;;
 esac
