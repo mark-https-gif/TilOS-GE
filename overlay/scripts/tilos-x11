@@ -12,6 +12,32 @@ mkdir -p /tmp/.X11-unix /tmp /var/lib/xkb
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
 CONF=/tmp/xorg.conf
 
+# PCI-адрес видеокарты (fbdev-драйвер отказывается открывать PCI-framebuffer
+# без BusID: "/sys/class/graphics/fb0 -> .../devices/pci...").
+PCI_BUSID=""
+BDF=""
+if [ -e /sys/class/graphics/fb0/device ]; then
+    target="$(readlink -f /sys/class/graphics/fb0/device 2>/dev/null || true)"
+    case "$target" in
+        *pci*) BDF="$(basename "$target")" ;;
+    esac
+fi
+if [ -z "$BDF" ]; then
+    for d in /sys/bus/pci/devices/*; do
+        if [ -e "$d/graphics/fb0" ]; then BDF="$(basename "$d")"; break; fi
+    done
+fi
+if [ -n "$BDF" ]; then
+    case "$BDF" in
+        *:*:*) BDF="${BDF#*:}" ;;   # отбросить domain 0000:
+    esac
+    bus="${BDF%%:*}"
+    rest="${BDF#*:}"
+    dev="${rest%%.*}"
+    func="${rest#*.}"
+    PCI_BUSID="PCI:${bus}:${dev}:${func}"
+fi
+
 # собираем конфиг: fbdev + evdev для всех /dev/input/event*
 i=0
 {
@@ -33,6 +59,9 @@ i=0
     echo 'Section "Device"'
     echo '    Identifier "Card0"'
     echo '    Driver "fbdev"'
+    if [ -n "$PCI_BUSID" ]; then
+        echo "    BusID \"$PCI_BUSID\""
+    fi
     echo '    Option "fbdev" "/dev/fb0"'
     echo '    Option "ShadowFB" "true"'
     echo 'EndSection'
@@ -74,7 +103,7 @@ save_logs() {
     sync
 }
 
-"$XORG" :0 -noreset -nolisten tcp -novtswitch -config "$CONF" -logfile /tmp/xorg.log >/dev/null 2>&1 &
+"$XORG" :0 -noreset -nolisten tcp -novtswitch -keeptty -config "$CONF" -logfile /tmp/xorg.log >/dev/null 2>&1 &
 XPID=$!
 
 i=0

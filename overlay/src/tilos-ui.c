@@ -411,7 +411,6 @@ static int launch_game(const char *path)
     /* вернуть консоли текстовый режим: сообщения tilos-launch/скриптов видны */
     tilos_tty_graphics(0);
     if (fork() == 0) {
-        setsid();
         int tty = open("/dev/tty1", O_RDWR);
         if (tty >= 0) {
             dup2(tty, 0); dup2(tty, 1); dup2(tty, 2);

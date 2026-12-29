@@ -129,7 +129,7 @@ copy_deps() {
                 *) dst="$lib" ;;
             esac
             mkdir -p "$INITDIR$(dirname "$dst")"
-            cp -n "$lib" "$INITDIR$dst" 2>/dev/null || true
+            cp -Lf -n "$lib" "$INITDIR$dst" 2>/dev/null || true
         done
     done
 }
@@ -240,6 +240,8 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         /usr/lib/x86_64-linux-gnu/libXxf86vm.so.1 \
         /usr/lib/x86_64-linux-gnu/libxkbcommon.so.0 \
         /usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0 \
+        /usr/lib/x86_64-linux-gnu/libmtdev.so.1 \
+        /usr/lib/x86_64-linux-gnu/libevdev.so.2 \
         /usr/lib/x86_64-linux-gnu/libasound.so.2 \
         /usr/lib/x86_64-linux-gnu/libstdc++.so.6 \
         /usr/lib/x86_64-linux-gnu/libanl.so.1 \
