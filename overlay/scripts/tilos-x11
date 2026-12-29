@@ -69,15 +69,16 @@ export MESA_LOADER_DRIVER_OVERRIDE=swrast
 
 save_logs() {
     mkdir -p /mnt/games 2>/dev/null
-    cp /tmp/xorg.log /mnt/games/tilos-xorg.log 2>/dev/null
-    cp /tmp/unity.log /mnt/games/tilos-unity.log 2>/dev/null
+    cat /tmp/xorg.log > /mnt/games/tilos-xorg.log 2>/dev/null
+    cat /tmp/unity.log > /mnt/games/tilos-unity.log 2>/dev/null
+    sync
 }
 
 "$XORG" :0 -noreset -nolisten tcp -novtswitch -config "$CONF" -logfile /tmp/xorg.log >/dev/null 2>&1 &
 XPID=$!
 
 i=0
-while [ $i -lt 15 ]; do
+while [ $i -lt 10 ]; do
     [ -e /tmp/.X11-unix/X0 ] && break
     sleep 1
     i=$((i+1))
@@ -85,10 +86,10 @@ done
 
 if [ ! -e /tmp/.X11-unix/X0 ]; then
     echo "tilos-x11: Xorg не запустился"
-    tail -n 12 /tmp/xorg.log 2>/dev/null
     save_logs
     kill $XPID 2>/dev/null
-    sleep 8   # чтобы успеть увидеть лог на экране
+    wait $XPID 2>/dev/null
+    [ -x /usr/bin/tilos-showlog ] && /usr/bin/tilos-showlog /tmp/xorg.log 10
     exit 1
 fi
 
@@ -98,4 +99,8 @@ save_logs
 kill $XPID 2>/dev/null
 wait $XPID 2>/dev/null
 rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+if [ "$RC" -ne 0 ]; then
+    [ -x /usr/bin/tilos-showlog ] && /usr/bin/tilos-showlog /tmp/xorg.log 5
+    [ -x /usr/bin/tilos-showlog ] && /usr/bin/tilos-showlog /tmp/unity.log 12
+fi
 exit $RC

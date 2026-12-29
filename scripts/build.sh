@@ -103,6 +103,7 @@ gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-brows
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-settings" "$ROOT/overlay/src/tilos-settings.c"
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-mountgames" "$ROOT/overlay/src/tilos-mountgames.c"
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-ntp" "$ROOT/overlay/src/tilos-ntp.c"
+gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-showlog" "$ROOT/overlay/src/tilos-showlog.c"
 cp "$ROOT/overlay/scripts/tilos-launch" "$INITDIR/usr/bin/tilos-launch"
 cp "$ROOT/overlay/scripts/tilos-emu" "$INITDIR/usr/bin/tilos-emu"
 cp "$ROOT/overlay/scripts/tilos-wifi" "$INITDIR/usr/bin/tilos-wifi"
