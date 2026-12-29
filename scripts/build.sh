@@ -63,6 +63,17 @@ echo "== patch kernel: TilOS panic BSOD + QR =="
 cp "$ROOT/patches/linux/kernel/tilos_panic.c" kernel/
 cp "$ROOT/patches/linux/kernel/tilos_panic_assets.h" kernel/
 grep -q "tilos_panic.o" kernel/Makefile || printf '\nobj-y += tilos_panic.o\n' >> kernel/Makefile
+python3 - <<'PY'
+p = 'kernel/panic.c'
+s = open(p).read()
+if 'tilos_panic_repaint' not in s:
+    s = s.replace('#include <linux/panic_notifier.h>',
+                  '#include <linux/panic_notifier.h>\nextern void tilos_panic_repaint(void);', 1)
+    s = s.replace('nbcon_atomic_flush_unsafe();',
+                  'nbcon_atomic_flush_unsafe();\n\ttilos_panic_repaint();', 1)
+    open(p, 'w').write(s)
+    print('panic.c: repaint hook inserted')
+PY
 
 echo "== kernel config =="
 make x86_64_defconfig >/dev/null

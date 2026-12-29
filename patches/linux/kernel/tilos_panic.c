@@ -23,6 +23,7 @@ extern struct fb_info *registered_fb[FB_MAX];
 
 static char __iomem *tilos_fb;
 static u32 tilos_w, tilos_h, tilos_stride;
+static const char *tilos_msg;
 
 /* Цвета в формате 0x00RRGGBB (little-endian framebuffer B,G,R,X) */
 #define TILOS_C_BLUE   0x00103A8C
@@ -107,6 +108,7 @@ static int tilos_panic_notify(struct notifier_block *nb, unsigned long event,
 	if (!tilos_fb)
 		return NOTIFY_DONE;
 
+	tilos_msg = msg;
 	tilos_fill_rect(0, 0, (int)tilos_w, (int)tilos_h, TILOS_C_BLUE);
 	tilos_fill_rect(0, (int)tilos_h - 96, (int)tilos_w, 96, TILOS_C_BLUE2);
 
@@ -136,9 +138,15 @@ static int tilos_panic_notify(struct notifier_block *nb, unsigned long event,
 
 	ty = qy + qr_size + 24;
 	if (qx > 64) {
-		tilos_text(qx, ty, "Scan QR for kernel panic help:", TILOS_C_WHITE, scale);
+		int tx = (int)tilos_w - 30 * 9 * scale - 16;
+		if (tx < 16)
+			tx = 16;
+		tilos_text(tx, ty, "Scan QR for kernel panic help:", TILOS_C_WHITE, scale);
 		ty += (TILOS_FONT_H + 4) * scale;
-		tilos_text(qx, ty, TILOS_PANIC_URL, TILOS_C_GREEN, scale);
+		tx = (int)tilos_w - (int)strlen(TILOS_PANIC_URL) * 9 * scale - 16;
+		if (tx < 16)
+			tx = 16;
+		tilos_text(tx, ty, TILOS_PANIC_URL, TILOS_C_GREEN, scale);
 	}
 
 	tilos_text(64, (int)tilos_h - 56,
@@ -150,6 +158,14 @@ static struct notifier_block tilos_panic_nb = {
 	.notifier_call = tilos_panic_notify,
 	.priority = 0,
 };
+
+/* Перерисовать синий экран после финального console_flush_on_panic()
+ * (иначе fbcon печатает поверх BSOD "---[ end Kernel panic ... ]---"). */
+void tilos_panic_repaint(void)
+{
+	if (tilos_fb)
+		tilos_panic_notify(&tilos_panic_nb, 0, (void *)tilos_msg);
+}
 
 static int __init tilos_panic_init(void)
 {

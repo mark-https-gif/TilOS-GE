@@ -38,9 +38,13 @@ if [ -x /usr/bin/tilos-pad-daemon ]; then
     /usr/bin/tilos-pad-daemon >/dev/null 2>&1 &
 fi
 
-# консольный GUI (дашборд игр)
+# консольный GUI (дашборд игр). PID 1 не должен завершаться:
+# если UI вышел (START) или упал — перезапускаем.
 if [ -x /usr/bin/tilos-ui ]; then
-    /usr/bin/tilos-ui
+    while true; do
+        /usr/bin/tilos-ui
+        sleep 1
+    done
 else
     while true; do
         sleep 3600
