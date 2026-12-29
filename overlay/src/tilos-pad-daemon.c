@@ -92,6 +92,21 @@ static void reset_combo(void)
     home_hits = 0;
 }
 
+/* Консоль разработчика включается/выключается в Настройках (/etc/tilos.conf). */
+static int devconsole_enabled(void)
+{
+    FILE *f = fopen("/etc/tilos.conf", "r");
+    char line[128];
+    int en = 1;
+    if (!f) return 1;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "devconsole=0", 12) == 0) en = 0;
+        if (strncmp(line, "devconsole=1", 12) == 0) en = 1;
+    }
+    fclose(f);
+    return en;
+}
+
 static void on_key(unsigned int code, int value)
 {
     time_t now = time(NULL);
@@ -112,7 +127,8 @@ static void on_key(unsigned int code, int value)
                     home_hits++;
                     if (home_hits >= 3 && now - hit_start <= 6) {
                         reset_combo();
-                        toggle_console();
+                        if (devconsole_enabled())
+                            toggle_console();
                     }
                 }
             }

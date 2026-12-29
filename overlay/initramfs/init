@@ -14,6 +14,9 @@ mount -t tmpfs tmpfs /run 2>/dev/null
 echo 0 > /proc/sys/kernel/printk 2>/dev/null
 dmesg -n 1 2>/dev/null
 
+# время: RTC -> системные часы, затем NTP если есть сеть
+[ -x /usr/bin/tilos-timesync ] && /usr/bin/tilos-timesync
+
 # раздел с играми TILOSGAMES (флешка) -> /games
 for dev in /dev/sd* /dev/vd* /dev/mmcblk*p*; do
     [ -b "$dev" ] || continue

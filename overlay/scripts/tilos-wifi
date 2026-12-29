@@ -44,10 +44,15 @@ EOF
         echo "---"
         iw dev "$IFACE" link 2>/dev/null
         ip addr show "$IFACE" 2>/dev/null | grep 'inet '
+        [ -x /usr/bin/tilos-timesync ] && /usr/bin/tilos-timesync
         ;;
     status)
         iw dev "$IFACE" link 2>/dev/null
         ip addr show "$IFACE" 2>/dev/null | grep 'inet '
+        ;;
+    timesync)
+        /usr/bin/tilos-timesync
+        date
         ;;
     *)
         echo "usage: tilos-wifi scan | connect <SSID> [PASS] | status"

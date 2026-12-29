@@ -222,22 +222,44 @@ static void pump_input(int timeout_ms)
     }
 }
 
+static int light_theme = 0;
+static int last_min = -1;
+
+static void load_theme(void)
+{
+    FILE *f = fopen("/etc/tilos.conf", "r");
+    char line[128];
+    light_theme = 0;
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "theme=light", 11) == 0) light_theme = 1;
+    }
+    fclose(f);
+}
+
 static void draw_background(void)
 {
-    /* тёмный градиент + зелёное свечение */
+    /* градиент + зелёное свечение (тёмная или светлая тема) */
     int y, x;
     for (y = 0; y < H; y++) {
         for (x = 0; x < W; x++) {
             int dx = (x - W / 2), dy = (y - H / 2);
             int d2 = (int)(((long long)dx * dx + (long long)dy * dy) / ((long long)W * W / 3 + 1));
             int glow = d2 < 100 ? (100 - d2) : 0;
-            unsigned int r = 4 + glow * 2 / 50;
-            unsigned int g = 7 + glow * 14 / 100;
-            unsigned int b = 11 + glow * 2 / 50;
+            unsigned int r, g, b;
+            if (light_theme) {
+                r = 238 - glow * 10 / 100;
+                g = 244 - glow * 6 / 100;
+                b = 240 - glow * 10 / 100;
+            } else {
+                r = 4 + glow * 2 / 50;
+                g = 7 + glow * 14 / 100;
+                b = 11 + glow * 2 / 50;
+            }
             if (r > 255) r = 255;
             if (g > 255) g = 255;
             if (b > 255) b = 255;
-            px(x, y, (b << 16) | (g << 8) | r);
+            px(x, y, (r << 16) | (g << 8) | b);
         }
     }
 }
@@ -252,20 +274,26 @@ static void draw_ui(int sel)
     draw_background();
 
     int S = scale;  /* масштаб шрифтов/плиток */
-    unsigned int green = 0x00a8ff50;
-    unsigned int white = 0x00f0f4f8;
-    unsigned int muted = 0x0090a0b0;
-    unsigned int panel = 0x00121820;
-    unsigned int panel_sel = 0x001c2a1c;
+    unsigned int green = light_theme ? 0x001e9a3c : 0x00a8ff50;
+    unsigned int white = light_theme ? 0x00101818 : 0x00f0f4f8;
+    unsigned int muted = light_theme ? 0x00505a60 : 0x0090a0b0;
+    unsigned int panel = light_theme ? 0x00ffffff : 0x00121820;
+    unsigned int panel_sel = light_theme ? 0x00e4f6e4 : 0x001c2a1c;
+    unsigned int bar = light_theme ? 0x00d8e0dc : 0x000a0e14;
+    unsigned int line = light_theme ? 0x00aab8b0 : 0x00203030;
+    unsigned int cartb = light_theme ? 0x00dfece4 : 0x00262e38;
+    unsigned int cart = light_theme ? 0x00cfe0d4 : 0x00161e16;
+    unsigned int dotoff = light_theme ? 0x00b8c6be : 0x00303a44;
 
     /* верхняя панель */
-    rect(0, 0, W, 48 * S, 0x000a0e14);
-    rect(0, 48 * S, W, 2, 0x00203030);
+    rect(0, 0, W, 48 * S, bar);
+    rect(0, 48 * S, W, 2, line);
     text(24 * S, 12 * S, "TilOS", green, 2 * S);
     text(24 * S + 5 * 9 * 2 * S + 16, 16 * S, "GAMING EDITION", muted, S);
     if (tm) {
         strftime(tbuf, sizeof(tbuf), "%H:%M", tm);
         text(W - 24 * S - text_w(tbuf, 2 * S), 12 * S, tbuf, white, 2 * S);
+        last_min = tm->tm_min;
     }
 
     /* заголовок */
@@ -292,13 +320,13 @@ static void draw_ui(int sel)
             int x = x0 + i * (tw + gap);
             int issel = (idx == sel);
             rect(x, y0, tw, th, issel ? panel_sel : panel);
-            frame(x, y0, tw, th, issel ? 3 : 1, issel ? green : 0x00262e38);
+            frame(x, y0, tw, th, issel ? 3 : 1, issel ? green : cartb);
 
             /* «картридж»/обложка */
             int icx = x + tw / 2, icy = y0 + 78 * S;
-            rect(icx - 60 * S, icy - 40 * S, 120 * S, 80 * S, 0x00161e16);
+            rect(icx - 60 * S, icy - 40 * S, 120 * S, 80 * S, cart);
             frame(icx - 60 * S, icy - 40 * S, 120 * S, 80 * S, 2, issel ? green : muted);
-            rect(icx - 34 * S, icy - 18 * S, 68 * S, 36 * S, issel ? green : 0x00203030);
+            rect(icx - 34 * S, icy - 18 * S, 68 * S, 36 * S, issel ? green : cartb);
 
             char name[64];
             title_of(games[idx], name, 18);
@@ -315,17 +343,36 @@ static void draw_ui(int sel)
             int dy = y0 + th + 26 * S;
             for (i = 0; i < pages; i++) {
                 int on = (i == page);
-                rect(dx + i * 18 * S, dy, 10 * S, 10 * S, on ? green : 0x00303a44);
+                rect(dx + i * 18 * S, dy, 10 * S, 10 * S, on ? green : dotoff);
             }
         }
     }
 
     /* нижняя подсказка */
-    rect(0, H - 44 * S, W, 44 * S, 0x000a0e14);
-    rect(0, H - 44 * S - 2, W, 2, 0x00203030);
+    rect(0, H - 44 * S, W, 44 * S, bar);
+    rect(0, H - 44 * S - 2, W, 2, line);
     snprintf(buf, sizeof(buf), "A - PLAY   LEFT/RIGHT - SELECT   START - EXIT   %d/%d",
              game_count ? sel + 1 : 0, game_count);
     text_c(W / 2, H - 30 * S, buf, muted, S);
+}
+
+/* Обновление только часов в верхней панели (раз в минуту). */
+static void draw_clock_patch(void)
+{
+    char tbuf[32];
+    time_t now = time(NULL);
+    struct tm *tm = localtime(&now);
+    int S = scale;
+    if (!tm) return;
+    if (tm->tm_min == last_min) return;
+    last_min = tm->tm_min;
+    strftime(tbuf, sizeof(tbuf), "%H:%M", tm);
+    int tw = text_w(tbuf, 2 * S);
+    int x = W - 24 * S - tw;
+    unsigned int bar = light_theme ? 0x00d8e0dc : 0x000a0e14;
+    unsigned int white = light_theme ? 0x00101818 : 0x00f0f4f8;
+    rect(x - 10, 0, tw + 10 + 24 * S, 48 * S, bar);
+    text(x, 12 * S, tbuf, white, 2 * S);
 }
 
 static void draw_message(const char *line1, const char *line2)
@@ -389,6 +436,7 @@ int main(void)
     if (W >= 3400) scale = 3;
 
     open_inputs();
+    load_theme();
     load_games();
 
     draw_boot_logo();
@@ -397,17 +445,21 @@ int main(void)
         if (show_logo) {
             if (time(NULL) - logo_start >= 2) {
                 show_logo = 0;
+                last_min = -1;
                 draw_ui(sel);
             }
             pump_input(100);
             continue;
         }
 
+        draw_clock_patch();
+
         /* ленивая перезагрузка списка игр (если подключили флешку) */
         static int scan_tick = 0;
         if (++scan_tick >= 40) {
             scan_tick = 0;
             int old = game_count;
+            load_theme();
             load_games();
             if (game_count != old) {
                 if (sel >= game_count) sel = game_count ? game_count - 1 : 0;
@@ -431,6 +483,7 @@ int main(void)
                 draw_message("STARTING...", games[sel]);
                 usleep(300000);
                 launch_game(games[sel]);
+                load_theme();
                 load_games();
                 if (sel >= game_count) sel = game_count ? game_count - 1 : 0;
                 draw_ui(sel);
