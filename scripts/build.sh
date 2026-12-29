@@ -224,6 +224,21 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         cp -Lf "$lib" "$INITDIR$lib"
         copy_deps "$lib" 2>/dev/null || true
     done
+    # Все DRI-драйверы Mesa (это маленькие обёртки над libgallium): GBM/glamor
+    # выбирает драйвер по имени устройства (vmwgfx_dri.so, virtio_gpu_dri.so, ...).
+    if [ -d /usr/lib/x86_64-linux-gnu/dri ]; then
+        mkdir -p "$INITDIR/usr/lib/x86_64-linux-gnu/dri"
+        cp -a /usr/lib/x86_64-linux-gnu/dri/. "$INITDIR/usr/lib/x86_64-linux-gnu/dri/" 2>/dev/null || true
+        for so in /usr/lib/x86_64-linux-gnu/dri/*.so; do
+            [ -e "$so" ] || continue
+            copy_deps "$so" 2>/dev/null || true
+            copy_needed "$so"
+        done
+    fi
+    if [ -d /usr/lib/x86_64-linux-gnu/gbm ]; then
+        mkdir -p "$INITDIR/usr/lib/x86_64-linux-gnu/gbm"
+        cp -a /usr/lib/x86_64-linux-gnu/gbm/. "$INITDIR/usr/lib/x86_64-linux-gnu/gbm/" 2>/dev/null || true
+    fi
     # gallium — могут подгружаться Mesa динамически (dlopen), поэтому копируем явно.
     # libLLVM НЕ копируем глобом (на runner'е их несколько версий по 100+ МБ):
     # нужную версию подтянет copy_deps из ldd самого libgallium.
