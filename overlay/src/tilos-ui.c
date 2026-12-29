@@ -459,9 +459,9 @@ static void draw_disk_warning(void)
     draw_background();
     rect(x, y, pw, ph, 0x00101820);
     frame(x, y, pw, ph, 2, 0x00ff5050);
-    text_c(W / 2, y + 28 * S, "UNSUPPORTED DISK FORMAT", 0x00ff5050);
-    text_c(W / 2, y + 68 * S, media_warn_msg, 0x00f0f4f8);
-    text_c(W / 2, y + 98 * S, "Insert a TILOSGAMES disk with TILOS.ICO marker", 0x0090a0b0);
+    text_c(W / 2, y + 28 * S, "UNSUPPORTED DISK FORMAT", 0x00ff5050, S);
+    text_c(W / 2, y + 68 * S, media_warn_msg, 0x00f0f4f8, S);
+    text_c(W / 2, y + 98 * S, "Insert a TILOSGAMES disk with TILOS.ICO marker", 0x0090a0b0, S);
 }
 
 static int check_media_warning(void)
