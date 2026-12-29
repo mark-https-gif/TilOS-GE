@@ -1,9 +1,9 @@
 /* TilOS System Center:
- *   info  — System Information (CPU/RAM/uptime/sensors/display/storage)
- *   games — Game Manager (games/apps, .lic validation, clear errors, launch)
- *   net   — Network Manager (interfaces, MAC, IP, cable/Wi-Fi, route, internet)
- *   input — Input & Controls (devices, live events, button mapping, conflicts)
- *   logs  — Diagnostics / Logs (Xorg/Unity logs, dmesg, mounts, X11 diag)
+ *   info  - System Information (CPU/RAM/uptime/sensors/display/storage)
+ *   games - Game Manager (games/apps, .lic validation, clear errors, launch)
+ *   net   - Network Manager (interfaces, MAC, IP, cable/Wi-Fi, route, internet)
+ *   input - Input & Controls (devices, live events, button mapping, conflicts)
+ *   logs  - Diagnostics / Logs (Xorg/Unity logs, dmesg, mounts, X11 diag)
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -48,6 +48,7 @@ static int W, H, STRIDE, BPP, S;
 static char lines[MAX_LINES][LINE_LEN];
 static int nlines, scroll;
 static int cur_tab;
+static int prev_tab = -1;
 static int quit_flag;
 static void on_sig(int s) { (void)s; quit_flag = 1; }
 
@@ -351,7 +352,7 @@ static void build_info(void)
 
     nlines = 0;
     if (uname(&u) != 0) { strcpy(u.release, "?"); strcpy(u.machine, "?"); }
-    add_line("TilOS Gaming Edition — System Information");
+    add_line("TilOS Gaming Edition - System Information");
     add_line("Kernel    %s %s", u.release, u.machine);
     fmt_uptime(up, sizeof(up));
     add_line("Uptime    %s", up);
@@ -395,10 +396,10 @@ static void build_info(void)
     /* storage */
     {
         struct statvfs st;
-        if (statvfs("/", &st) == 0) {
+        if (statvfs("/tmp", &st) == 0 && st.f_blocks > 0) {
             unsigned long long total = (unsigned long long)st.f_blocks * st.f_frsize;
             unsigned long long freeb = (unsigned long long)st.f_bavail * st.f_frsize;
-            add_line("Root FS   %llu MB total, %llu MB free (initramfs/RAM)",
+            add_line("RAM disk  %llu MB total, %llu MB free (/tmp)",
                      total / 1048576ULL, freeb / 1048576ULL);
         }
         if (statvfs("/mnt/games", &st) == 0) {
@@ -598,6 +599,10 @@ static void scan_games(void)
             if (strcasecmp(de->d_name, "saves") == 0) continue;
             l = strlen(de->d_name);
             if (l > 4 && strcasecmp(de->d_name + l - 4, ".lic") == 0) continue;
+            if (l > 4 && (strcasecmp(de->d_name + l - 4, ".log") == 0 ||
+                          strcasecmp(de->d_name + l - 4, ".txt") == 0 ||
+                          strcasecmp(de->d_name + l - 3, ".md") == 0 ||
+                          strcasecmp(de->d_name + l - 5, ".json") == 0)) continue;
             snprintf(full, sizeof(full), "%s/%s", dirs[d], de->d_name);
             if (stat(full, &st) != 0 || !S_ISREG(st.st_mode)) continue;
             snprintf(ginfos[ngames].path, sizeof(ginfos[ngames].path), "%s", full);
@@ -860,7 +865,7 @@ static void build_net(void)
     }
 
     /* internet reachability */
-    if (!default_route) add_line("Internet (1.1.1.1:53): unknown — no default route");
+    if (!default_route) add_line("Internet (1.1.1.1:53): unknown - no default route");
     else if (inet_check("1.1.1.1", 53, 700) == 0)
         add_line("Internet (1.1.1.1:53): reachable (TCP connect OK)");
     else
@@ -875,7 +880,7 @@ static void build_input(void)
 {
     int i;
     nlines = 0;
-    add_line("Input & Controls — devices and live state");
+    add_line("Input & Controls - devices and live state");
     add_line("Devices: %d", nidevs);
     for (i = 0; i < nidevs; i++)
         add_line("  %s  %-22s  last: %s", idevs[i].node, idevs[i].name,
@@ -893,7 +898,7 @@ static void build_input(void)
     if (nidevs == 0)
         add_line("No /dev/input/event* devices (check kernel CONFIG_INPUT_EVDEV).");
     else
-        add_line("Press keys/buttons on keyboard/gamepad — state updates live.");
+        add_line("Press keys/buttons on keyboard/gamepad - state updates live.");
     add_line("");
     add_line("LEFT/RIGHT - switch tab   B - back");
 }
@@ -947,14 +952,21 @@ static void build_logs(void)
     fmt_uptime(up, sizeof(up));
     add_line("Uptime: %s", up);
     add_line("TILOSGAMES: %s", statvfs("/mnt/games", &st) == 0 ? "mounted at /mnt/games" : "NOT mounted");
-    if (read_line_file("/mnt/games/tilos-x11-diag.txt", buf, sizeof(buf)) == 0)
+    if (read_line_file("/mnt/games/.tilos/logs/x11-diag.txt", buf, sizeof(buf)) == 0 ||
+        read_line_file("/mnt/games/tilos-x11-diag.txt", buf, sizeof(buf)) == 0)
         add_line("X11 status: %s", buf);
     else
-        add_line("X11 status: no tilos-x11-diag.txt (X11 not started?)");
+        add_line("X11 status: no x11-diag.txt (X11 not started?)");
     add_line("");
-    add_file_tail("/mnt/games/tilos-unity.log", "Unity log", 10);
-    add_line("");
-    add_file_tail("/mnt/games/tilos-xorg.log", "Xorg log", 10);
+    if (access("/mnt/games/.tilos/logs/unity.log", F_OK) == 0) {
+        add_file_tail("/mnt/games/.tilos/logs/unity.log", "Unity log", 10);
+        add_line("");
+        add_file_tail("/mnt/games/.tilos/logs/xorg.log", "Xorg log", 10);
+    } else {
+        add_file_tail("/mnt/games/tilos-unity.log", "Unity log", 10);
+        add_line("");
+        add_file_tail("/mnt/games/tilos-xorg.log", "Xorg log", 10);
+    }
     add_line("");
     add_line("--- kernel dmesg (last 10 lines) ---");
     {
@@ -1055,7 +1067,7 @@ static void draw(void)
     {
         const char *hint;
         if (cur_tab == 1) hint = "UP/DOWN - SELECT   A - LAUNCH   B - BACK   LEFT/RIGHT - TAB";
-        else if (cur_tab == 3) hint = "PRESS BUTTONS TO TEST   LEFT/RIGHT - TAB   B - BACK";
+        else if (cur_tab == 3) hint = "PRESS BUTTONS TO TEST   B - BACK";
         else hint = "LEFT/RIGHT - SWITCH TAB   UP/DOWN - SCROLL   B - BACK";
         text_c(W / 2, H - 23 * S, hint, C_MUTED);
     }
@@ -1106,15 +1118,27 @@ int main(int argc, char **argv)
         long long now;
         int timeout = (cur_tab == 3) ? 100 : 150;
         act = poll_events(timeout);
-        if (act == ACT_BACK || act == ACT_EXIT) break;
+        if (act == ACT_BACK) {
+            if (cur_tab == 3 && prev_tab >= 0 && prev_tab != 3) {
+                cur_tab = prev_tab;
+                scroll = 0;
+                build_tab();
+                draw();
+                last_refresh = now_ms();
+                continue;
+            }
+            break;
+        }
+        if (act == ACT_EXIT) break;
         if (cur_tab == 3 && act != ACT_NONE) {
-            /* на экране Input не переключаем вкладки кнопками — тестируем их */
+            /* на экране Input не переключаем вкладки кнопками - тестируем их */
             build_tab();
             draw();
             last_refresh = now_ms();
             continue;
         }
         if (act == ACT_LEFT) {
+            prev_tab = cur_tab;
             cur_tab = (cur_tab + NTABS - 1) % NTABS;
             scroll = 0;
             if (cur_tab == 1) scan_games();
@@ -1124,6 +1148,7 @@ int main(int argc, char **argv)
             continue;
         }
         if (act == ACT_RIGHT) {
+            prev_tab = cur_tab;
             cur_tab = (cur_tab + 1) % NTABS;
             scroll = 0;
             if (cur_tab == 1) scan_games();

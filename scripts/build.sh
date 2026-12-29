@@ -243,6 +243,10 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         /usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0 \
         /usr/lib/x86_64-linux-gnu/libmtdev.so.1 \
         /usr/lib/x86_64-linux-gnu/libevdev.so.2 \
+        /usr/lib/x86_64-linux-gnu/libepoxy.so.0 \
+        /usr/lib/x86_64-linux-gnu/libinput.so.10 \
+        /usr/lib/x86_64-linux-gnu/libudev.so.1 \
+        /usr/lib/x86_64-linux-gnu/libcurl.so.4 \
         /usr/lib/x86_64-linux-gnu/libasound.so.2 \
         /usr/lib/x86_64-linux-gnu/libstdc++.so.6 \
         /usr/lib/x86_64-linux-gnu/libanl.so.1 \

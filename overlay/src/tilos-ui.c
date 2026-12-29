@@ -119,6 +119,10 @@ static void add_dir(const char *dirpath)
         {
             size_t l = strlen(de->d_name);
             if (l > 4 && strcasecmp(de->d_name + l - 4, ".lic") == 0) continue;
+            if (l > 4 && (strcasecmp(de->d_name + l - 4, ".log") == 0 ||
+                          strcasecmp(de->d_name + l - 4, ".txt") == 0 ||
+                          strcasecmp(de->d_name + l - 3, ".md") == 0 ||
+                          strcasecmp(de->d_name + l - 5, ".json") == 0)) continue;
         }
         {
             char full[512];
