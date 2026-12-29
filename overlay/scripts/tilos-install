@@ -6,6 +6,13 @@
 set -e
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
+# блокируем фоновый наблюдатель дисков (tilos-mountgames), чтобы он не занял
+# форматируемый ESP/раздел в /mnt/probe во время установки
+touch /tmp/tilos-install.lock
+umount /mnt/probe 2>/dev/null || true
+umount /mnt/tilos-esp 2>/dev/null || true
+umount /mnt/tilos-root 2>/dev/null || true
+
 DEV="$1"
 TZ_NAME="${2:-UTC}"
 LANG_CODE="${3:-en}"
@@ -18,11 +25,12 @@ REAL="$(readlink -f "$SYS" 2>/dev/null || echo "$SYS")"
 MOUNTED=0
 
 cleanup() {
-    [ "$MOUNTED" = "1" ] || true
     umount /mnt/tilos-root 2>/dev/null || true
     umount /mnt/tilos-esp 2>/dev/null || true
     umount /mnt/tilos-linux 2>/dev/null || true
+    rm -f /tmp/tilos-install.lock
 }
+trap cleanup EXIT INT TERM
 
 copy_rootfs() {
     echo "Copying system files to target..."

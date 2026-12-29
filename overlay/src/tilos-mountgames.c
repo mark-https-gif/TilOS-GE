@@ -128,6 +128,9 @@ int main(void)
     struct dirent *de;
     int games_mounted;
 
+    /* во время установки не трогаем диск, который сейчас форматируется */
+    if (access("/tmp/tilos-install.lock", F_OK) == 0)
+        return 0;
     mkdir("/mnt/games", 0755);
     mkdir("/mnt/probe", 0755);
     games_mounted = is_mounted("/mnt/games");
