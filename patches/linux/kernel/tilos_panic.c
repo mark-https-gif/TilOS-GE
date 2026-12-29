@@ -21,6 +21,8 @@
 
 extern struct fb_info *registered_fb[FB_MAX];
 
+void tilos_panic_repaint(void);
+
 static char __iomem *tilos_fb;
 static u32 tilos_w, tilos_h, tilos_stride;
 static const char *tilos_msg;
