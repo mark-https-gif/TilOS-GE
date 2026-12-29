@@ -17,8 +17,11 @@ dmesg -n 1 2>/dev/null
 # время: RTC -> системные часы, затем NTP если есть сеть
 [ -x /usr/bin/tilos-timesync ] && /usr/bin/tilos-timesync
 
-# раздел/диск с играми TILOSGAMES (метка FAT) -> /mnt/games
-[ -x /usr/bin/tilos-mountgames ] && /usr/bin/tilos-mountgames
+# диск с играми TILOSGAMES/TILOS.ICO -> /mnt/games + слежение за новыми дисками
+if [ -x /usr/bin/tilos-mountgames ]; then
+    /usr/bin/tilos-mountgames
+    ( while true; do sleep 2; /usr/bin/tilos-mountgames; done ) &
+fi
 
 # настройки с постоянного диска (если есть) -> /etc/tilos.conf
 if [ -f /mnt/games/Settings/tilos.conf ]; then

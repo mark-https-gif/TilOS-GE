@@ -602,7 +602,8 @@ static void scan_games(void)
             if (l > 4 && (strcasecmp(de->d_name + l - 4, ".log") == 0 ||
                           strcasecmp(de->d_name + l - 4, ".txt") == 0 ||
                           strcasecmp(de->d_name + l - 3, ".md") == 0 ||
-                          strcasecmp(de->d_name + l - 5, ".json") == 0)) continue;
+                          strcasecmp(de->d_name + l - 5, ".json") == 0 ||
+                          strcasecmp(de->d_name + l - 4, ".ico") == 0)) continue;
             snprintf(full, sizeof(full), "%s/%s", dirs[d], de->d_name);
             if (stat(full, &st) != 0 || !S_ISREG(st.st_mode)) continue;
             snprintf(ginfos[ngames].path, sizeof(ginfos[ngames].path), "%s", full);

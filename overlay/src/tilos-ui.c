@@ -122,7 +122,8 @@ static void add_dir(const char *dirpath)
             if (l > 4 && (strcasecmp(de->d_name + l - 4, ".log") == 0 ||
                           strcasecmp(de->d_name + l - 4, ".txt") == 0 ||
                           strcasecmp(de->d_name + l - 3, ".md") == 0 ||
-                          strcasecmp(de->d_name + l - 5, ".json") == 0)) continue;
+                          strcasecmp(de->d_name + l - 5, ".json") == 0 ||
+                          strcasecmp(de->d_name + l - 4, ".ico") == 0)) continue;
         }
         {
             char full[512];
@@ -444,6 +445,31 @@ static void draw_boot_logo(void)
     text_c(W / 2, H / 2 + 40 * S, "GAMING EDITION", 0x00c8d4e8, 2 * S);
 }
 
+/* Предупреждение о неподходящем формате вставленного диска.
+ * tilos-mountgames пишет /tmp/tilos-media-warning: строка "ID <dev>",
+ * вторая строка - текст сообщения. Показываем один раз на устройство. */
+static char last_media_warn[128];
+static char media_warn_msg[128];
+
+static int check_media_warning(void)
+{
+    FILE *f = fopen("/tmp/tilos-media-warning", "r");
+    char id[128], msg[128];
+    size_t l;
+    if (!f) return 0;
+    if (!fgets(id, sizeof(id), f) || !fgets(msg, sizeof(msg), f)) {
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    l = strlen(id); while (l > 0 && (id[l-1] == '\n' || id[l-1] == '\r')) id[--l] = 0;
+    l = strlen(msg); while (l > 0 && (msg[l-1] == '\n' || msg[l-1] == '\r')) msg[--l] = 0;
+    if (strcmp(id, last_media_warn) == 0) return 0;
+    snprintf(last_media_warn, sizeof(last_media_warn), "%s", id);
+    snprintf(media_warn_msg, sizeof(media_warn_msg), "%s", msg);
+    return 1;
+}
+
 int main(void)
 {
     int fbfd;
@@ -506,6 +532,17 @@ int main(void)
         }
 
         pump_input(60);
+        {
+            static int media_tick = 0;
+            if (++media_tick >= 10) {
+                media_tick = 0;
+                if (check_media_warning()) {
+                    draw_message("UNSUPPORTED DISK FORMAT", media_warn_msg);
+                    sleep(4);
+                    draw_ui(sel);
+                }
+            }
+        }
         if (want_start) { want_start = 0; break; }
         if (want_left) {
             want_left = 0;

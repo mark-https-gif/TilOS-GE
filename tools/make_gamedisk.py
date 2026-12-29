@@ -49,6 +49,7 @@ README_LICENSES = (
     b"Apps/ need no license.\r\n"
 )
 SETTINGS_CONF = b"theme=dark\nbrightness=100\ndevconsole=1\n"
+TILOS_ICO = b"TILOS-GAMES-DISK-MARKER\nFORMAT=TILOS.ICO\nVERSION=1\n"
 README_APPS = b"TilOS Gaming Edition - Apps\r\nPut user applications (.tilos) here.\r\n"
 README_SETTINGS = (
     b"TilOS Gaming Edition - Settings\r\n"
@@ -461,6 +462,14 @@ def main():
     )
     root_entries += add_simple_dir(
         img, "Docs", root_names, [("README.txt", README_DOCS)]
+    )
+    # маркер совместимого формата диска TILOS.ICO (в корне)
+    root_entries += make_dir_entry(
+        "TILOS.ICO",
+        short_name_for("TILOS.ICO", root_names),
+        0x20,
+        img.alloc(TILOS_ICO),
+        len(TILOS_ICO),
     )
 
     img.finalize(root_entries)
