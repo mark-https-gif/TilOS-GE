@@ -223,6 +223,18 @@ static void pump_input(int timeout_ms)
     }
 }
 
+/* Сбросить накопившиеся в evdev события: пока работало дочернее приложение
+ * (Settings, Browser...), его клавиши (например ESC/START) остались в очереди
+ * родителя и не должны потом закрывать/двигать главное меню. */
+static void drain_inputs(void)
+{
+    struct input_event ev;
+    int i;
+    for (i = 0; i < dev_cnt; i++)
+        while (read(devs[i], &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
+            ;
+}
+
 static int light_theme = 0;
 static int last_min = -1;
 
@@ -405,6 +417,8 @@ static int launch_game(const char *path)
     /* после выхода приложения снова прячем fbcon за GUI */
     tilos_tty_noecho();
     tilos_tty_graphics(1);
+    drain_inputs();
+    want_left = want_right = want_a = want_start = 0;
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
