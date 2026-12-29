@@ -79,8 +79,9 @@ done
 
 if [ ! -e /tmp/.X11-unix/X0 ]; then
     echo "tilos-x11: Xorg не запустился"
-    tail -n 8 /tmp/xorg.log 2>/dev/null
+    tail -n 12 /tmp/xorg.log 2>/dev/null
     kill $XPID 2>/dev/null
+    sleep 8   # чтобы успеть увидеть лог на экране
     exit 1
 fi
 

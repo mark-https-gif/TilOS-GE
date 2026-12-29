@@ -145,9 +145,14 @@ mkdir -p "$INITDIR/etc/ssl/certs"
 cp -n /etc/ssl/certs/ca-certificates.crt "$INITDIR/etc/ssl/certs/" 2>/dev/null || true
 
 # --- X11 + программный OpenGL (Xorg fbdev + Mesa swrast/llvmpipe) ---
-XORG="$(command -v Xorg || ls /usr/lib/xorg/Xorg /usr/bin/Xorg 2>/dev/null | head -1 || true)"
+# /usr/bin/Xorg на Ubuntu может быть обёрткой-скриптом, настоящий бинарник — /usr/lib/xorg/Xorg
+if [ -x /usr/lib/xorg/Xorg ]; then
+    XORG=/usr/lib/xorg/Xorg
+else
+    XORG="$(readlink -f "$(command -v Xorg 2>/dev/null || true)" 2>/dev/null || true)"
+fi
 if [ -n "$XORG" ] && [ -f "$XORG" ]; then
-    echo "xorg: $XORG"
+    echo "xorg: $XORG ($(stat -c%s "$XORG" 2>/dev/null || echo '?') bytes)"
     mkdir -p "$INITDIR/usr/lib/xorg" "$INITDIR/usr/lib/xorg/modules" \
              "$INITDIR/usr/share/X11" "$INITDIR/var/lib/xkb" "$INITDIR/etc/X11"
     cp -Lf "$XORG" "$INITDIR/usr/lib/xorg/Xorg"
@@ -184,6 +189,16 @@ if [ -n "$XORG" ] && [ -f "$XORG" ]; then
         /usr/lib/x86_64-linux-gnu/libGLU.so.1 \
         /usr/lib/x86_64-linux-gnu/dri/swrast_dri.so \
         /usr/lib/x86_64-linux-gnu/dri/kms_swrast_dri.so; do
+        [ -e "$lib" ] || continue
+        mkdir -p "$INITDIR$(dirname "$lib")"
+        cp -Lf "$lib" "$INITDIR$lib"
+        copy_deps "$lib" 2>/dev/null || true
+    done
+    # gallium/LLVM/drm — могут подгружаться Mesa динамически (dlopen), поэтому копируем явно
+    for lib in /usr/lib/x86_64-linux-gnu/libgallium*.so* \
+               /usr/lib/x86_64-linux-gnu/libLLVM*.so* \
+               /usr/lib/x86_64-linux-gnu/libdrm*.so* \
+               /usr/lib/x86_64-linux-gnu/libvulkan.so*; do
         [ -e "$lib" ] || continue
         mkdir -p "$INITDIR$(dirname "$lib")"
         cp -Lf "$lib" "$INITDIR$lib"
