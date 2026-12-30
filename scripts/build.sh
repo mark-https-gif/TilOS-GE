@@ -414,7 +414,10 @@ PY
 
 (cd "$INITDIR" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "$OUT/initrd.img")
 
-# ---------------------------------------------------------------- GRUB EFI (memdisk)
+# ---------------------------------------------------------------- GRUB EFI (memdisk, small)
+# В memdisk НЕ зашиваем vmlinuz/initrd — только grub.cfg + тема + шрифт (~3 МБ).
+# Ядро/initrd читаются с носителя (как в BIOS), одна копия на ISO на оба пути:
+# грub.cfg ниже делает search --file /boot/vmlinuz и грузит с $root.
 echo "== grub standalone image =="
 cd "$WORK/grub-$GRUB_VER"
 MEM="$WORK/memdisk"
@@ -424,11 +427,9 @@ cp "$ROOT/overlay/boot/grub/grub.cfg" "$MEM/boot/grub/grub.cfg"
 cp "$ROOT/overlay/boot/grub/themes/tilos-ge/"* "$MEM/boot/grub/themes/tilos-ge/"
 cp /usr/share/grub/unicode.pf2 "$MEM/boot/grub/fonts/unicode.pf2" 2>/dev/null || \
     find /usr/share/grub -name 'unicode.pf2' -exec cp {} "$MEM/boot/grub/fonts/unicode.pf2" \; -quit
-cp "$OUT/vmlinuz" "$MEM/boot/vmlinuz"
-cp "$OUT/initrd.img" "$MEM/boot/initrd.img"
 tar --format=ustar -cf "$WORK/memdisk.tar" -C "$MEM" boot
 
-MODS="${GRUB_MODULES:-all_video gfxterm gfxmenu png part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true font minicmd echo memdisk tar linux}"
+MODS="${GRUB_MODULES:-all_video gfxterm gfxmenu png part_gpt part_msdos fat ext2 gzio iso9660 normal configfile search search_fs_file test true font minicmd echo memdisk tar linux}"
 ./grub-mkimage -O x86_64-efi -o "$OUT/grubx64.efi" \
     -p "(memdisk)/boot/grub" -m "$WORK/memdisk.tar" -d "$PWD/grub-core" $MODS
 
@@ -468,7 +469,9 @@ echo "== ESP image =="
 echo "sizes: initrd=$(du -h "$OUT/initrd.img" | cut -f1) grubx64=$(du -h "$OUT/grubx64.signed.efi" | cut -f1)"
 ESP="$OUT/esp.img"
 rm -f "$ESP"
-truncate -s 512M "$ESP"
+# Небольшой ESP: grubx64.efi больше НЕ содержит initrd/vmlinuz в memdisk,
+# поэтому 64 МБ с запасом хватает (BOOTX64.EFI + grubx64.efi + mmx + MOK.cer).
+truncate -s 64M "$ESP"
 mkfs.vfat -F 32 -n TILOS_ESP "$ESP" >/dev/null
 mmd -i "$ESP" ::/EFI ::/EFI/BOOT
 SHIM="$(ls /usr/lib/shim/shimx64.efi.signed /usr/lib/shim/shimx64.efi.signed.latest /usr/lib/shim/shimx64.efi 2>/dev/null | head -1 || true)"
