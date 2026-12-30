@@ -183,6 +183,10 @@ static int sound_enabled = 1;
 /* --- кнопки (объявлены здесь: используются экраном входа и клавиатурой) --- */
 static int want_left, want_right, want_up, want_down, want_a, want_b, want_start;
 
+/* прототипы для osk_text/login_screen (определения ниже в файле) */
+static void draw_background(void);
+static void pump_input(int timeout_ms);
+
 /* Воспроизвести звук системы (если звук включён и файл есть). Не блокирует. */
 static void play_sound(const char *name)
 {
