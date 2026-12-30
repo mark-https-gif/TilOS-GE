@@ -434,38 +434,18 @@ MODS="${GRUB_MODULES:-all_video gfxterm gfxmenu png part_gpt part_msdos fat ext2
 
 sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$OUT/grubx64.signed.efi" "$OUT/grubx64.efi"
 
-# ---------------------------------------------------------------- GRUB BIOS (i386-pc, El Torito: minimal memdisk launcher + files on media)
+# ---------------------------------------------------------------- GRUB BIOS (i386-pc, El Torito: classic grub-mkrescue layout)
 # BIOS-ядро не может быть больше ~480 КБ (0x78000) — vmlinuz/initrd не
-# зашиваются в memdisk, а лежат файлами на носителе. В memdisk только
-# крошечный конфиг-лаунчер: он ищет носитель с /boot/grub/grub.cfg и
-# подключает настоящий конфиг (grub-bios.cfg), который грузит ядро с $root.
+# зашиваются в core, а лежат файлами на носителе. Используем классическую
+# схему grub-mkrescue: маленький core.img без memdisk (prefix=/boot/grub),
+# а МОДУЛИ i386-pc + grub.cfg (grub-bios.cfg) лежат на носителе в /boot/grub.
+# grub-bios.cfg сам ищет том с /boot/grub/grub.cfg (CD/USB) через search.
+# (memdisk в BIOS-среде с El Torito не монтируется -> rescue, поэтому не юзаем.)
 if [ -d /usr/lib/grub/i386-pc ]; then
     echo "== grub BIOS core =="
-    MEMB="$WORK/membios"
-    rm -rf "$MEMB"
-    mkdir -p "$MEMB/boot/grub"
-    cat > "$MEMB/boot/grub/grub.cfg" <<'EOF'
-set timeout=0
-set timeout_style=hidden
-insmod all_video
-insmod gfxterm
-insmod gzio
-insmod png
-insmod iso9660
-insmod fat
-insmod ext2
-insmod part_gpt
-insmod part_msdos
-insmod search_fs_file
-terminal_output gfxterm
-search --no-floppy --set=root --file /boot/grub/grub.cfg
-set prefix=($root)/boot/grub
-configfile ($root)/boot/grub/grub.cfg
-EOF
-    tar --format=ustar -cf "$WORK/membios.tar" -C "$MEMB" boot
     GRUB_MKIMAGE_SYS="$(command -v grub-mkimage || echo /usr/bin/grub-mkimage)"
     MODS_PC=""
-    for m in biosdisk iso9660 part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true echo memdisk tar linux all_video vbe vga gfxterm png font minicmd; do
+    for m in biosdisk iso9660 part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true echo linux all_video vbe vga gfxterm png font minicmd; do
         if [ -f "/usr/lib/grub/i386-pc/$m.mod" ]; then
             MODS_PC="$MODS_PC $m"
         else
@@ -473,7 +453,7 @@ EOF
         fi
     done
     "$GRUB_MKIMAGE_SYS" -O i386-pc -o "$OUT/core-pc.img" \
-        -p "(memdisk)/boot/grub" -m "$WORK/membios.tar" -d /usr/lib/grub/i386-pc $MODS_PC
+        -p /boot/grub -d /usr/lib/grub/i386-pc $MODS_PC
     if [ -f /usr/lib/grub/i386-pc/cdboot.img ]; then
         cat /usr/lib/grub/i386-pc/cdboot.img "$OUT/core-pc.img" > "$OUT/eltorito.img"
         echo "grub BIOS eltorito ready"
@@ -513,6 +493,9 @@ if [ -f "$OUT/eltorito.img" ]; then
     echo "grub BIOS eltorito: $(du -h "$OUT/eltorito.img" | cut -f1)"
     mkdir -p "$ISODIR/boot/grub/i386-pc" "$ISODIR/boot/grub/fonts" "$ISODIR/boot/grub/themes/tilos-ge"
     cp "$OUT/eltorito.img" "$ISODIR/boot/grub/i386-pc/eltorito.img"
+    # BIOS: классический макет grub-mkrescue — модули i386-pc лежат на носителе,
+    # core (prefix=/boot/grub) подгружает их по требованию и читает boot/grub/grub.cfg.
+    cp -r /usr/lib/grub/i386-pc/. "$ISODIR/boot/grub/i386-pc/"
     # BIOS: ядро/initrd/тема/шрифт лежат на носителе файлами (в core их не зашить).
     cp "$OUT/vmlinuz" "$ISODIR/boot/vmlinuz"
     cp "$OUT/initrd.img" "$ISODIR/boot/initrd.img"
