@@ -147,22 +147,21 @@ for p in /sys/class/block/${DISK_NAME}*; do
         umount /mnt/tilos-esp 2>/dev/null || true
     fi
 done
-if [ -z "$ESP_DEV" ]; then
-    echo "ERROR: EFI System Partition (FAT with /EFI) not found on $DISK"
-    umount /mnt/tilos-root 2>/dev/null || true
-    exit 1
-fi
-echo "Found ESP: $ESP_DEV"
-install_grub_files /mnt/tilos-esp
-
-# запись UEFI boot entry (если efivars доступны)
-if [ -d /sys/firmware/efi ]; then
-    mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
-    espnode="${ESP_DEV##*/}"
-    espnum="${espnode##*[!0-9]}"
-    efibootmgr -c -d "$DISK" -p "${espnum:-1}" -L "TilOS" -l '\EFI\TILOS\BOOTX64.EFI' 2>/dev/null || true
+if [ -n "$ESP_DEV" ]; then
+    echo "Found ESP: $ESP_DEV"
+    install_grub_files /mnt/tilos-esp
+    # запись UEFI boot entry (если efivars доступны)
+    if [ -d /sys/firmware/efi ]; then
+        mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+        espnode="${ESP_DEV##*/}"
+        espnum="${espnode##*[!0-9]}"
+        efibootmgr -c -d "$DISK" -p "${espnum:-1}" -L "TilOS" -l '\EFI\TILOS\BOOTX64.EFI' 2>/dev/null || true
+    fi
+else
+    echo "No ESP found: Legacy/BIOS mode - adding entry to existing Linux GRUB"
 fi
 
+FOUND_GRUB=0
 # добавляем пункт TilOS в GRUB существующей Linux-системы (если найдём)
 for p in /sys/class/block/${DISK_NAME}*; do
     pnode="${p##*/}"
@@ -183,12 +182,18 @@ menuentry "TilOS Gaming Edition" {
 EOF
                     echo "Added TilOS entry to $gd/custom.cfg"
                 fi
+                FOUND_GRUB=1
                 break
             fi
         done
         umount /mnt/tilos-linux 2>/dev/null || true
     fi
 done
+if [ -z "$ESP_DEV" ] && [ "$FOUND_GRUB" = "0" ]; then
+    echo "ERROR: no ESP and no existing Linux GRUB found on $DISK"
+    umount /mnt/tilos-root 2>/dev/null || true
+    exit 1
+fi
 
 copy_rootfs
 write_grub_cfg "$ROOT_ARG"

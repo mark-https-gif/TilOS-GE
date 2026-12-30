@@ -427,6 +427,18 @@ MODS="${GRUB_MODULES:-all_video gfxterm gfxmenu png part_gpt part_msdos fat ext2
 
 sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$OUT/grubx64.signed.efi" "$OUT/grubx64.efi"
 
+# ---------------------------------------------------------------- GRUB BIOS (i386-pc, memdisk + El Torito)
+if [ -d /usr/lib/grub/i386-pc ]; then
+    echo "== grub BIOS core =="
+    GRUB_MKIMAGE_SYS="$(command -v grub-mkimage || echo /usr/bin/grub-mkimage)"
+    MODS_PC="${GRUB_MODULES_PC:-biosdisk cdrom part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true echo memdisk tar linux all_video vbe vga gfxterm gfxmenu png font minicmd}"
+    "$GRUB_MKIMAGE_SYS" -O i386-pc -o "$OUT/core-pc.img" \
+        -p "(memdisk)/boot/grub" -m "$WORK/memdisk.tar" -d /usr/lib/grub/i386-pc $MODS_PC
+    if [ -f /usr/lib/grub/i386-pc/cdboot.img ]; then
+        cat /usr/lib/grub/i386-pc/cdboot.img "$OUT/core-pc.img" > "$OUT/eltorito.img"
+    fi
+fi
+
 # ---------------------------------------------------------------- ESP + ISO
 echo "== ESP image =="
 echo "sizes: initrd=$(du -h "$OUT/initrd.img" | cut -f1) grubx64=$(du -h "$OUT/grubx64.signed.efi" | cut -f1)"
@@ -453,8 +465,27 @@ rm -rf "$ISODIR"
 mkdir -p "$ISODIR"
 cp "$ESP" "$ISODIR/efi.img"
 cp "$OUT/MOK.cer" "$ISODIR/MOK.cer"
-xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -R -J -V "TILOS_GE" \
-    -e efi.img -no-emul-boot -o "$OUT/TilOS-GE.iso" "$ISODIR" >/dev/null
+if [ -f "$OUT/eltorito.img" ]; then
+    echo "grub BIOS eltorito: $(du -h "$OUT/eltorito.img" | cut -f1)"
+    mkdir -p "$ISODIR/boot/grub/i386-pc"
+    cp "$OUT/eltorito.img" "$ISODIR/boot/grub/i386-pc/eltorito.img"
+    HYB="/usr/lib/grub/i386-pc/boot_hybrid.img"
+    if [ -f "$HYB" ]; then
+        xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -R -J -V "TILOS_GE" \
+            -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table \
+            -eltorito-alt-boot -e efi.img -no-emul-boot \
+            -isohybrid-mbr "$HYB" \
+            -o "$OUT/TilOS-GE.iso" "$ISODIR" >/dev/null
+    else
+        xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -R -J -V "TILOS_GE" \
+            -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table \
+            -eltorito-alt-boot -e efi.img -no-emul-boot \
+            -o "$OUT/TilOS-GE.iso" "$ISODIR" >/dev/null
+    fi
+else
+    xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -R -J -V "TILOS_GE" \
+        -e efi.img -no-emul-boot -o "$OUT/TilOS-GE.iso" "$ISODIR" >/dev/null
+fi
 
 echo "== DONE =="
 ls -l "$OUT"
