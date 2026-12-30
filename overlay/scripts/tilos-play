@@ -1,0 +1,8 @@
+#!/bin/busybox sh
+# TilOS звуковой проигрыватель: WAV/OGG/MP3 -> ALSA (default device).
+# Синхронный: играет до конца и выходит. Вызывается фоном (fork) и из
+# tilos-poweroff. Если звука в системе нет — молча выходит (код 0).
+f="$1"
+[ -n "$f" ] && [ -e "$f" ] || exit 0
+[ -x /usr/bin/ffmpeg ] || exit 0
+exec /usr/bin/ffmpeg -v error -i "$f" -f alsa default 2>/dev/null

@@ -1,0 +1,110 @@
+#!/bin/busybox sh
+# TilOS Gaming Edition — локальные учётные записи.
+# Каждый аккаунт — файл <name>.acc в каталоге аккаунтов:
+#   name=, salt=, pass=<sha256(salt+password)>, created=, library=
+# Хранится на игровом диске (/mnt/games/Config/accounts), чтобы переживал
+# перезагрузки и переустановку; без диска — /etc/tilos-accounts (в RAM).
+
+if [ -d /mnt/games/Config ]; then
+    ACC_DIR="${TILOS_ACCDIR:-/mnt/games/Config/accounts}"
+else
+    ACC_DIR="${TILOS_ACCDIR:-/etc/tilos-accounts}"
+fi
+
+hashpass() {
+    salt="$1"; pass="$2"
+    printf '%s' "$salt$pass" | sha256sum | cut -c1-64
+}
+
+cmd="${1:-}"
+shift 2>/dev/null || shift
+case "$cmd" in
+    dir)
+        mkdir -p "$ACC_DIR" 2>/dev/null
+        echo "$ACC_DIR"
+        ;;
+    list)
+        mkdir -p "$ACC_DIR" 2>/dev/null
+        for f in "$ACC_DIR"/*.acc; do
+            [ -f "$f" ] || continue
+            b="${f##*/}"
+            echo "${b%.acc}"
+        done
+        ;;
+    count)
+        mkdir -p "$ACC_DIR" 2>/dev/null
+        n=0
+        for f in "$ACC_DIR"/*.acc; do [ -f "$f" ] && n=$((n+1)); done
+        echo "$n"
+        ;;
+    exists)
+        [ -n "$1" ] && [ -f "$ACC_DIR/$1.acc" ]
+        ;;
+    add)
+        name="$1"; pass="${2:-}"
+        [ -n "$name" ] || { echo "tilos-accounts: empty name"; exit 2; }
+        mkdir -p "$ACC_DIR" 2>/dev/null
+        [ -f "$ACC_DIR/$name.acc" ] && { echo "tilos-accounts: exists: $name"; exit 3; }
+        salt="$(printf '%s' "$RANDOM$RANDOM$RANDOM$RANDOM$RANDOM$RANDOM")"
+        ph=""
+        [ -n "$pass" ] && ph="$(hashpass "$salt" "$pass")"
+        {
+            echo "name=$name"
+            echo "salt=$salt"
+            echo "pass=$ph"
+            echo "created=$(date +%s 2>/dev/null)"
+            echo "library="
+        } > "$ACC_DIR/$name.acc"
+        echo "ok $name"
+        ;;
+    pass)
+        name="$1"; pass="${2:-}"
+        f="$ACC_DIR/$name.acc"
+        [ -f "$f" ] || { echo "tilos-accounts: no account: $name"; exit 4; }
+        salt="$(sed -n 's/^salt=//p' "$f")"
+        if [ -z "$salt" ]; then
+            salt="$(printf '%s' "$RANDOM$RANDOM$RANDOM")"
+            sed "s/^salt=.*/salt=$salt/" "$f" > "$f.t" && mv "$f.t" "$f"
+        fi
+        ph=""
+        [ -n "$pass" ] && ph="$(hashpass "$salt" "$pass")"
+        sed "s/^pass=.*/pass=$ph/" "$f" > "$f.t" && mv "$f.t" "$f"
+        echo "ok"
+        ;;
+    del)
+        name="$1"
+        rm -f "$ACC_DIR/$name.acc"
+        echo "ok $name"
+        ;;
+    check)
+        name="$1"; pass="${2:-}"
+        f="$ACC_DIR/$name.acc"
+        [ -f "$f" ] || { echo "tilos-accounts: no account: $name"; exit 10; }
+        salt="$(sed -n 's/^salt=//p' "$f")"
+        stored="$(sed -n 's/^pass=//p' "$f")"
+        if [ -z "$stored" ]; then
+            [ -z "$pass" ] && exit 0 || exit 1
+        fi
+        [ "$(hashpass "$salt" "$pass")" = "$stored" ]
+        ;;
+    info)
+        name="$1"
+        f="$ACC_DIR/$name.acc"
+        [ -f "$f" ] || exit 10
+        echo "name=$(sed -n 's/^name=//p' "$f")"
+        echo "haspass=$(sed -n 's/^pass=//p' "$f" | grep -c .)"
+        echo "library=$(sed -n 's/^library=//p' "$f")"
+        ;;
+    setcurrent)
+        mkdir -p "$ACC_DIR" 2>/dev/null
+        echo "$1" > "$ACC_DIR/.current" 2>/dev/null || echo "$1" > /etc/tilos-current 2>/dev/null
+        echo "ok"
+        ;;
+    current)
+        [ -f "$ACC_DIR/.current" ] && cat "$ACC_DIR/.current" || [ -f /etc/tilos-current ] && cat /etc/tilos-current
+        ;;
+    *)
+        echo "usage: tilos-accounts {dir|list|count|exists|add|pass|del|check|info|setcurrent|current}"
+        exit 2
+        ;;
+esac

@@ -1,0 +1,6 @@
+#!/bin/busybox sh
+# TilOS выключение: играем джингл выключения (синхронно), затем poweroff.
+[ -e /usr/share/tilos/sounds/shutdown.wav ] && /usr/bin/tilos-play /usr/share/tilos/sounds/shutdown.wav
+sync
+sleep 1
+exec /bin/busybox poweroff -f

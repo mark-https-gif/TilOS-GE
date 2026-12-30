@@ -140,11 +140,18 @@ cp "$ROOT/overlay/scripts/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-udhcpc.sh"
 cp "$ROOT/overlay/scripts/tilos-timesync" "$INITDIR/usr/bin/tilos-timesync"
 cp "$ROOT/overlay/scripts/tilos-x11" "$INITDIR/usr/bin/tilos-x11"
 cp "$ROOT/overlay/scripts/tilos-install" "$INITDIR/usr/bin/tilos-install"
-chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11" "$INITDIR/usr/bin/tilos-install"
+cp "$ROOT/overlay/scripts/tilos-play" "$INITDIR/usr/bin/tilos-play"
+cp "$ROOT/overlay/scripts/tilos-poweroff" "$INITDIR/usr/bin/tilos-poweroff"
+cp "$ROOT/overlay/scripts/tilos-accounts" "$INITDIR/usr/bin/tilos-accounts"
+chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11" "$INITDIR/usr/bin/tilos-install" "$INITDIR/usr/bin/tilos-play" "$INITDIR/usr/bin/tilos-poweroff" "$INITDIR/usr/bin/tilos-accounts"
 mkdir -p "$INITDIR/games" "$INITDIR/apps" "$INITDIR/videos"
+
 cp "$ROOT/overlay/games/"* "$INITDIR/games/"
 cp "$ROOT/overlay/apps/"* "$INITDIR/apps/"
 cp "$ROOT/overlay/videos/"* "$INITDIR/videos/"
+mkdir -p "$INITDIR/usr/share/tilos/sounds"
+[ -d "$ROOT/overlay/usr/share/tilos/sounds" ] && \
+    cp -n "$ROOT/overlay/usr/share/tilos/sounds/"* "$INITDIR/usr/share/tilos/sounds/" 2>/dev/null || true
 
 # --- динамические утилиты (wpa_supplicant, iw, ffmpeg) + библиотеки ---
 copy_deps() {
@@ -431,11 +438,22 @@ sbsign --key "$KEYDIR/MOK.key" --cert "$KEYDIR/MOK.crt" --output "$OUT/grubx64.s
 if [ -d /usr/lib/grub/i386-pc ]; then
     echo "== grub BIOS core =="
     GRUB_MKIMAGE_SYS="$(command -v grub-mkimage || echo /usr/bin/grub-mkimage)"
-    MODS_PC="${GRUB_MODULES_PC:-biosdisk cdrom part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true echo memdisk tar linux all_video vbe vga gfxterm gfxmenu png font minicmd}"
+    MODS_PC=""
+    for m in biosdisk cdrom part_gpt part_msdos fat ext2 gzio normal configfile search search_fs_file test true echo memdisk tar linux all_video vbe vga gfxterm gfxmenu png font minicmd; do
+        if [ -f "/usr/lib/grub/i386-pc/$m.mod" ]; then
+            MODS_PC="$MODS_PC $m"
+        else
+            echo "  skip module (not in grub-pc-bin): $m"
+        fi
+    done
     "$GRUB_MKIMAGE_SYS" -O i386-pc -o "$OUT/core-pc.img" \
         -p "(memdisk)/boot/grub" -m "$WORK/memdisk.tar" -d /usr/lib/grub/i386-pc $MODS_PC
     if [ -f /usr/lib/grub/i386-pc/cdboot.img ]; then
         cat /usr/lib/grub/i386-pc/cdboot.img "$OUT/core-pc.img" > "$OUT/eltorito.img"
+        echo "grub BIOS eltorito ready"
+    else
+        echo "WARN: cdboot.img not found - BIOS El Torito boot disabled"
+        rm -f "$OUT/eltorito.img"
     fi
 fi
 
