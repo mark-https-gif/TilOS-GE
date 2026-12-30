@@ -31,6 +31,7 @@
 static unsigned char *fb;
 static int W, H, STRIDE, BPP;
 static int scale = 1;
+static int light_theme = 0;
 
 static char games[MAX_GAMES][256];
 static int game_count;
@@ -563,7 +564,6 @@ static void drain_inputs(void)
             ;
 }
 
-static int light_theme = 0;
 static int last_min = -1;
 
 static void load_theme(void)
