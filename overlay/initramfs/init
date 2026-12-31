@@ -50,6 +50,12 @@ if [ -f /mnt/games/Settings/tilos.conf ]; then
     cat /mnt/games/Settings/tilos.conf > /etc/tilos.conf 2>/dev/null
 fi
 
+# дать анимации экрана загрузки показаться (init выполняется быстро,
+# а до него экран закрыт встроенным boot-логотипом ядра)
+if [ -n "$BOOTANIM_PID" ]; then
+    sleep 1
+fi
+
 # --- выбор режима загрузки через параметры ядра (пункты GRUB-меню) ---
 #   tilos.install=gui     -> графический установщик (framebuffer)
 #   tilos.install=txt     -> «рисованный» текстовый установщик (тот же fb-движок, --text)

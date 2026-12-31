@@ -75,6 +75,10 @@ if 'tilos_panic_repaint' not in s:
     print('panic.c: repaint hook inserted')
 PY
 
+echo "== kernel boot logo =="
+python3 "$ROOT/tools/make_bootlogo.py" \
+    "$WORK/linux-$LINUX_VER/drivers/video/logo/logo_linux_clut224.ppm"
+
 echo "== kernel config =="
 make x86_64_defconfig >/dev/null
 if [ -f scripts/kconfig/merge_config.sh ]; then

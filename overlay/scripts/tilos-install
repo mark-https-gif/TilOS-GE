@@ -82,7 +82,7 @@ write_grub_cfg() {
     rootdev="$1"
     mkdir -p /mnt/tilos-root/boot/tilos
     cat > /mnt/tilos-root/boot/tilos/grub.cfg <<EOF
-linux /boot/tilos/vmlinuz root=$rootdev rootfstype=ext4 rootwait rw init=/init console=tty0 vt.global_cursor_default=0 logo.nologo
+linux /boot/tilos/vmlinuz root=$rootdev rootfstype=ext4 rootwait rw init=/init console=tty0 vt.global_cursor_default=0
 boot
 EOF
 }
@@ -215,7 +215,7 @@ for p in /sys/class/block/${DISK_NAME}*; do
 
 menuentry "TilOS Gaming Edition" {
     search --no-floppy --label --set=root TILOSROOT
-    linux /boot/tilos/vmlinuz root=$ROOT_ARG rootfstype=ext4 rootwait rw init=/init console=tty0 vt.global_cursor_default=0 logo.nologo
+    linux /boot/tilos/vmlinuz root=$ROOT_ARG rootfstype=ext4 rootwait rw init=/init console=tty0 vt.global_cursor_default=0
 }
 EOF
                     echo "Added TilOS entry to $gd/custom.cfg"
