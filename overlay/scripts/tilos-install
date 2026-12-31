@@ -32,7 +32,27 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+verify_rootfs() {
+    # Проверка целостности системных файлов (SHA-256 из initrd) перед копированием.
+    # Манифест ROOTFS.SHA256SUMS собирается в build.sh из статичных каталогов
+    # (bin/usr/lib/lib64/init/boot/tilos/apps/games/videos); etc/var не входят,
+    # т.к. могут меняться во время live-сессии.
+    if [ ! -f /usr/share/tilos/ROOTFS.SHA256SUMS ]; then
+        echo "ERROR: integrity manifest /usr/share/tilos/ROOTFS.SHA256SUMS not found"
+        exit 1
+    fi
+    echo "Verifying system files integrity..."
+    if ! ( cd / && sha256sum -c /usr/share/tilos/ROOTFS.SHA256SUMS ) >/tmp/rootfs-verify.log 2>&1; then
+        echo "ERROR: system files integrity check FAILED:"
+        sed 's/^/  /' /tmp/rootfs-verify.log
+        exit 1
+    fi
+    n="$(wc -l < /usr/share/tilos/ROOTFS.SHA256SUMS)"
+    echo "Integrity OK: $n files verified."
+}
+
 copy_rootfs() {
+    verify_rootfs
     echo "Copying system files to target..."
     ( cd / && tar -cf - bin etc init lib lib64 usr var apps games videos boot ) | tar -xf - -C /mnt/tilos-root
     mkdir -p /mnt/tilos-root/proc /mnt/tilos-root/sys /mnt/tilos-root/dev \
