@@ -1,7 +1,19 @@
-# TilOS Gaming Edition — тема GRUB
+# TilOS Gaming Edition — тема GRUB (без фоновой картинки)
 title-text: ""
-desktop-image: "background.png"
 desktop-color: "#05070a"
 terminal-font: "Unifont Regular 16"
 message-color: "#c8d4e8"
 message-bg-color: "#103a8c"
+
++ boot_menu {
+    left = 12%
+    top = 30%
+    width = 76%
+    height = 58%
+    item_font = "Unifont Regular 16"
+    item_color = "#c8d4e8"
+    selected_item_color = "#a8ff50"
+    item_height = 46
+    item_padding = 10
+    item_spacing = 10
+}
