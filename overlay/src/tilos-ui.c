@@ -341,7 +341,7 @@ static int osk_text(char *line, size_t size, const char *prompt, int secret)
             if (r == rn && c > 3) c = 3;
             if (want_a) {
                 want_a = 0;
-                if (len < (int)cap) { line[len++] = rows[r][c]; line[len] = 0; play_sound("key"); }
+                if (len < (int)cap) { line[len++] = rows[r][c]; line[len] = 0; play_sound("tilos-key"); }
             }
         } else {
             if (want_left)  { want_left  = 0; c = (c + 3) % 4; }
@@ -351,7 +351,7 @@ static int osk_text(char *line, size_t size, const char *prompt, int secret)
             if (want_a) {
                 want_a = 0;
                 if (c == 0) {
-                    if (len < (int)cap) { line[len++] = ' '; line[len] = 0; play_sound("key"); }
+                    if (len < (int)cap) { line[len++] = ' '; line[len] = 0; play_sound("tilos-key"); }
                 } else if (c == 1) {
                     if (len > 0) line[--len] = 0;
                 } else if (c == 2) {
@@ -446,14 +446,14 @@ static int login_screen(void)
                             snprintf(cmd, sizeof(cmd),
                                      "/usr/bin/tilos-accounts setcurrent '%s'", name);
                             system(cmd);
-                            play_sound("login");
+                            play_sound("tilos-login");
                             return 1;
                         }
                         try_shown = 1;
                     }
                 } else {
                     copy_trunc(current_user, name, 64);
-                    play_sound("login");
+                    play_sound("tilos-login");
                     return 1;
                 }
             } else if (can_add && sel == n) {
@@ -466,7 +466,7 @@ static int login_screen(void)
                         copy_trunc(current_user, nm, 64);
                         snprintf(cmd, sizeof(cmd), "/usr/bin/tilos-accounts setcurrent '%s'", nm);
                         system(cmd);
-                        play_sound("login");
+                        play_sound("tilos-login");
                         return 1;
                     }
                 }
@@ -848,7 +848,7 @@ static int menu_loop(void)
             if (time(NULL) - logo_start >= 2) {
                 show_logo = 0;
                 last_min = -1;
-                play_sound("welcome");
+                play_sound("tilos-welcome");
                 draw_ui(sel);
             }
             pump_input(100);
@@ -887,13 +887,13 @@ static int menu_loop(void)
         /* кнопки, не используемые в меню, просто гасим */
         want_up = want_down = want_b = 0;
 
-        if (want_start) { want_start = 0; play_sound("logout"); return 0; }
+        if (want_start) { want_start = 0; play_sound("tilos-logout"); return 0; }
         if (want_left) {
             want_left = 0;
             if (game_count) {
                 int os = sel;
                 sel = (sel + game_count - 1) % game_count;
-                if (sel != os) play_sound("move");
+                if (sel != os) play_sound("tilos-move");
                 draw_ui(sel);
             }
         }
@@ -902,7 +902,7 @@ static int menu_loop(void)
             if (game_count) {
                 int os = sel;
                 sel = (sel + 1) % game_count;
-                if (sel != os) play_sound("move");
+                if (sel != os) play_sound("tilos-move");
                 draw_ui(sel);
             }
         }
@@ -910,15 +910,15 @@ static int menu_loop(void)
             want_a = 0;
             if (game_count) {
                 if (strcmp(games[sel], "@@POWER") == 0) {
-                    play_sound("select");
+                    play_sound("tilos-select");
                     do_poweroff();
                 }
                 if (strcmp(games[sel], "@@LOGOUT") == 0) {
-                    play_sound("logout");
+                    play_sound("tilos-logout");
                     return 0;
                 }
                 int rc;
-                play_sound("select");
+                play_sound("tilos-select");
                 draw_message("STARTING...", games[sel]);
                 usleep(300000);
                 rc = launch_game(games[sel]);
@@ -926,19 +926,19 @@ static int menu_loop(void)
                 load_games();
                 if (sel >= game_count) sel = game_count ? game_count - 1 : 0;
                 if (rc == 10) {
-                    play_sound("error");
+                    play_sound("tilos-error");
                     draw_message("NO LICENSE", "put .lic or .open.lic next to the game");
                     sleep(3);
                 } else if (rc == 11) {
-                    play_sound("error");
+                    play_sound("tilos-error");
                     draw_message("LICENSE INVALID", "fake/unsigned .lic rejected - use valid .open.lic");
                     sleep(3);
                 } else if (rc == 12) {
-                    play_sound("error");
+                    play_sound("tilos-error");
                     draw_message("LICENSE INVALID", "license number is not divisible by 16");
                     sleep(3);
                 } else if (rc != 0) {
-                    play_sound("error");
+                    play_sound("tilos-error");
                     draw_message("GAME FAILED", "open Diagnostics / Logs for details");
                     sleep(3);
                 }
@@ -980,7 +980,7 @@ int main(void)
     load_theme();
 
     /* джингл включения (фоном, не блокируя GUI) */
-    play_sound("boot");
+    play_sound("tilos-boot");
 
     for (;;) {
         int r = login_screen();
