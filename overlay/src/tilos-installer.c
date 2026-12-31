@@ -396,30 +396,38 @@ static void read_log_tail(void)
             int len = lens[i];
             if (len < 0) len = 0;
             if (len > 95) len = 95;
-            memcpy(status_lines[nstatus], data + starts[i], len);
-            status_lines[nstatus][len] = 0;
-            if (strncmp(status_lines[nstatus], "PROGRESS:", 9) == 0) {
-                int nn = 0, dd = 0;
-                if (sscanf(status_lines[nstatus] + 9, "%d/%d", &nn, &dd) == 2 && dd > 0) {
-                    prog_num = nn;
-                    prog_den = dd;
-                    prog_label[0] = 0;
-                    {
-                        const char *sp = strchr(status_lines[nstatus] + 9, ' ');
-                        if (sp) {
-                            size_t k = 0;
-                            sp++;
-                            while (*sp && k < (size_t)(sizeof(prog_label) - 1)) {
-                                if (*sp == '\r') break;
-                                prog_label[k++] = *sp++;
+            if (len >= 9 && strncmp(data + starts[i], "PROGRESS:", 9) == 0) {
+                char tmp[128];
+                int tl = len;
+                if (tl > 95)
+                    tl = 95;
+                memcpy(tmp, data + starts[i], tl);
+                tmp[tl] = 0;
+                {
+                    int nn = 0, dd = 0;
+                    if (sscanf(tmp + 9, "%d/%d", &nn, &dd) == 2 && dd > 0) {
+                        prog_num = nn;
+                        prog_den = dd;
+                        prog_label[0] = 0;
+                        {
+                            const char *sp = strchr(tmp + 9, ' ');
+                            if (sp) {
+                                size_t k = 0;
+                                sp++;
+                                while (*sp && k < (size_t)(sizeof(prog_label) - 1)) {
+                                    if (*sp == '\r')
+                                        break;
+                                    prog_label[k++] = *sp++;
+                                }
+                                prog_label[k] = 0;
                             }
-                            prog_label[k] = 0;
                         }
                     }
                 }
-                nstatus--; /* метку прогресса в строки не показываем */
-                continue;
+                continue; /* метку прогресса в строки не показываем */
             }
+            memcpy(status_lines[nstatus], data + starts[i], len);
+            status_lines[nstatus][len] = 0;
             nstatus++;
         }
     }
@@ -950,14 +958,14 @@ static void draw_text(void)
     rect(0, 0, W, H, 0x00080c14);
 
     if (state == ST_LANG) {
-        tl_header(T("1/9 · LANGUAGE", "1/9 · ЯЗЫК"));
+        tl_header(T("1/9 - LANGUAGE", "1/9 - ЯЗЫК"));
         tl_center_sc(120 * S, T("Choose the language", "Выберите язык установки"), C_FG, 2 * S);
         tl_row(236 * S, "English", lang == 0);
         tl_row(278 * S, "Русский", lang == 1);
         tl_footer(T("UP/DOWN - select   ENTER - next   ESC - exit",
                     "ВВЕРХ/ВНИЗ - выбор   ENTER - далее   ESC - выход"));
     } else if (state == ST_TZ) {
-        tl_header(T("2/9 · TIMEZONE", "2/9 · ЧАСОВОЙ ПОЯС"));
+        tl_header(T("2/9 - TIMEZONE", "2/9 - ЧАСОВОЙ ПОЯС"));
         tl_center_sc(100 * S, T("Choose timezone", "Выберите часовой пояс"), C_FG, 2 * S);
         y = 190 * S;
         for (i = 0; i < NTZ; i++) {
@@ -968,7 +976,7 @@ static void draw_text(void)
                     "ВВЕРХ/ВНИЗ - выбор   ENTER - далее   ESC - назад"));
     } else if (state == ST_NET) {
         int nitems = (net_job != 0) ? 4 : 3;
-        tl_header(T("3/9 · NETWORK", "3/9 · СЕТЬ"));
+        tl_header(T("3/9 - NETWORK", "3/9 - СЕТЬ"));
         tl_center_sc(100 * S, T("Network setup", "Настройка сети"), C_FG, 2 * S);
         y = 186 * S;
         tl_row(y, T("Auto - Ethernet (DHCP)", "Авто - Ethernet (DHCP)"), net_sel == 0); y += 42 * S;
@@ -989,7 +997,7 @@ static void draw_text(void)
                     "ВВЕРХ/ВНИЗ - выбор   ENTER - начать/далее   ESC - назад"));
     } else if (state == ST_UPDATE) {
         int nitems = (upd_job != 0) ? 3 : 2;
-        tl_header(T("4/9 · UPDATES", "4/9 · ОБНОВЛЕНИЯ"));
+        tl_header(T("4/9 - UPDATES", "4/9 - ОБНОВЛЕНИЯ"));
         tl_center_sc(100 * S, T("Updates", "Обновления"), C_FG, 2 * S);
         y = 186 * S;
         tl_row(y, T("Check for updates", "Проверить обновления"), upd_sel == 0); y += 42 * S;
@@ -1011,7 +1019,7 @@ static void draw_text(void)
         tl_footer(T("UP/DOWN - select   ENTER - check/skip   ESC - back",
                     "ВВЕРХ/ВНИЗ - выбор   ENTER - проверить/далее   ESC - назад"));
     } else if (state == ST_MODE) {
-        tl_header(T("5/9 · INSTALL MODE", "5/9 · РЕЖИМ УСТАНОВКИ"));
+        tl_header(T("5/9 - INSTALL MODE", "5/9 - РЕЖИМ УСТАНОВКИ"));
         tl_center_sc(100 * S, T("Choose install mode", "Выберите режим установки"), C_FG, 2 * S);
         y = 176 * S;
         tl_row(y, T("Alongside Windows (5-8 GB partition)", "Рядом с Windows (раздел 5-8 ГБ)"), mode_sel == 0); y += 40 * S;
@@ -1025,7 +1033,7 @@ static void draw_text(void)
         tl_footer(T("UP/DOWN - select   ENTER - next   ESC - back",
                     "ВВЕРХ/ВНИЗ - выбор   ENTER - далее   ESC - назад"));
     } else if (state == ST_LIST) {
-        tl_header(T("6/9 · TARGET DISK", "6/9 · ВЫБОР ДИСКА"));
+        tl_header(T("6/9 - TARGET DISK", "6/9 - ВЫБОР ДИСКА"));
         tl_center_sc(96 * S, T("Select target disk", "Выберите диск"), C_FG, 2 * S);
         y = 164 * S;
         if (mode_sel == 1)
@@ -1050,7 +1058,7 @@ static void draw_text(void)
                     "ВВЕРХ/ВНИЗ - выбор   ENTER - далее   ESC - назад"));
     } else if (state == ST_CONFIRM) {
         char l1[140], l2[140], l3[140];
-        tl_header(T("7/9 · CONFIRM", "7/9 · ПОДТВЕРЖДЕНИЕ"));
+        tl_header(T("7/9 - CONFIRM", "7/9 - ПОДТВЕРЖДЕНИЕ"));
         tl_center_sc(96 * S, T("Confirm installation", "Подтвердите установку"), C_FG, 2 * S);
         snprintf(l1, sizeof(l1), "%s: %s (%ld MB) - %s",
                  T("Target", "Цель"), targets[sel].dev, targets[sel].mb,
@@ -1089,7 +1097,7 @@ static void draw_text(void)
         char h[160];
         int pct;
         char b[16];
-        tl_header(T("8/9 · INSTALLING", "8/9 · УСТАНОВКА"));
+        tl_header(T("8/9 - INSTALLING", "8/9 - УСТАНОВКА"));
         tl_center_sc(110 * S, T("Installing TilOS...", "Установка TilOS..."), C_FG, 2 * S);
         snprintf(h, sizeof(h), "%s: %s   %s: %s",
                  T("Target", "Цель"), targets[sel].dev,
@@ -1113,7 +1121,7 @@ static void draw_text(void)
         tl_footer(T("Installing TilOS - do not power off", "Установка TilOS - не выключайте питание"));
     } else if (state == ST_OK) {
         char l[130];
-        tl_header(T("9/9 · COMPLETE", "9/9 · ГОТОВО"));
+        tl_header(T("9/9 - COMPLETE", "9/9 - ГОТОВО"));
         tl_center_sc(120 * S, T("Setup complete", "Установка завершена"), C_GREEN, 2 * S);
         snprintf(l, sizeof(l), "%s: %s", T("Installed to", "Установлено на"), targets[sel].dev);
         text(172 * S, 210 * S, l, C_FG);
