@@ -1,0 +1,58 @@
+#!/bin/busybox sh
+# TilOS - статус обновлений на этапе установки (см. UPDATES-FORMAT.md).
+# Пока это ТОЛЬКО проверка связи + локальный поиск пакетов: полноценный
+# менеджер tilos-update ставится в систему вместе с системой (после релиза).
+# Строки пишутся в stdout (установщик показывает их в шаге «Обновления»).
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+echo "=== TilOS: проверка обновлений ==="
+FOUND=0
+
+# 1) локальные каталоги с пакетами в live/на носителе
+for d in /tilos-updates /usr/share/tilos/tilos-updates /var/lib/tilos/updates; do
+    if [ -d "$d" ]; then
+        for f in "$d"/tilos-*.zip "$d"/tilos-*.bin 2>/dev/null; do
+            [ -f "$f" ] || continue
+            echo "найдено: $(basename "$f")"
+            FOUND=1
+        done
+    fi
+done
+
+# 2) носитель с обновлениями (метка TILOSUPD): пробуем смонтировать каждый
+#    целый блочный диск и заглянуть в tilos-updates/ (без blkid)
+for s in /sys/class/block/*; do
+    [ -f "$s/partition" ] && continue
+    case "${s##*/}" in
+        loop*|ram*|zram*|sr*|nbd*|dm-*|fd*) continue ;;
+    esac
+    dev="/dev/${s##*/}"
+    [ -b "$dev" ] || continue
+    mkdir -p /mnt/tilos-upd
+    if mount -r "$dev" /mnt/tilos-upd 2>/dev/null; then
+        if [ -d /mnt/tilos-upd/tilos-updates ]; then
+            for f in /mnt/tilos-upd/tilos-updates/tilos-*.zip \
+                     /mnt/tilos-upd/tilos-updates/tilos-*.bin 2>/dev/null; do
+                [ -f "$f" ] || continue
+                echo "носитель $dev: $(basename "$f")"
+                FOUND=1
+            done
+        fi
+        umount /mnt/tilos-upd 2>/dev/null || true
+    fi
+done
+
+# 3) сетевая проверка связи (только статус)
+if ping -c1 -W2 -q 1.1.1.1 >/dev/null 2>&1 || ping -c1 -W2 -q 8.8.8.8 >/dev/null 2>&1; then
+    echo "Сеть: соединение есть. Удалённый сервер обновлений пока не настроен."
+    echo "Обновления: проверка на носителе (TILOSUPD) + локальный каталог."
+else
+    echo "Сеть: соединения нет. Установка продолжится офлайн."
+fi
+
+if [ "$FOUND" = "0" ]; then
+    echo "Результат: новых обновлений не найдено."
+elif [ "$FOUND" = "1" ]; then
+    echo "Результат: обновления найдены (см. выше). Установка продолжится."
+fi
+echo "=== проверка завершена ==="

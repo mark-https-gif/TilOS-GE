@@ -118,9 +118,23 @@ INITDIR="$WORK/initramfs"
 rm -rf "$INITDIR"
 mkdir -p "$INITDIR"/{bin,proc,sys,dev,usr/bin,usr/share/tilos}
 cp /bin/busybox "$INITDIR/bin/busybox" 2>/dev/null || cp "$(command -v busybox)" "$INITDIR/bin/busybox"
-for a in sh mount sleep echo cat ls mkdir mknod chmod dmesg; do
+for a in sh mount sleep echo cat ls mkdir mknod chmod dmesg setfont stty; do
     ln -sf busybox "$INITDIR/bin/$a"
 done
+# кириллический консольный шрифт для текстового (VT) режима установщика:
+# системная консоль по умолчанию не имеет глифов кириллицы -> русский "протухает".
+if [ -d /usr/share/consolefonts ]; then
+    for cf in /usr/share/consolefonts/unifont.psf.gz \
+              /usr/share/consolefonts/Cyr_a8x16.psf.gz \
+              /usr/share/consolefonts/Lat2-Terminus16.psf.gz \
+              /usr/share/consolefonts/t850b.psf.gz; do
+        if [ -f "$cf" ]; then
+            cp "$cf" "$INITDIR/usr/share/tilos/consolefont.psf.gz" 2>/dev/null || true
+            echo "console font: $cf"
+            break
+        fi
+    done
+fi
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-pad-daemon" "$ROOT/overlay/src/tilos-pad-daemon.c"
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-splash" "$ROOT/overlay/src/tilos-splash.c"
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-ui" "$ROOT/overlay/src/tilos-ui.c"
@@ -141,10 +155,11 @@ cp "$ROOT/overlay/scripts/tilos-timesync" "$INITDIR/usr/bin/tilos-timesync"
 cp "$ROOT/overlay/scripts/tilos-x11" "$INITDIR/usr/bin/tilos-x11"
 cp "$ROOT/overlay/scripts/tilos-install" "$INITDIR/usr/bin/tilos-install"
 cp "$ROOT/overlay/scripts/tilos-install-tui" "$INITDIR/usr/bin/tilos-install-tui"
+cp "$ROOT/overlay/scripts/tilos-check-updates" "$INITDIR/usr/bin/tilos-check-updates"
 cp "$ROOT/overlay/scripts/tilos-play" "$INITDIR/usr/bin/tilos-play"
 cp "$ROOT/overlay/scripts/tilos-poweroff" "$INITDIR/usr/bin/tilos-poweroff"
 cp "$ROOT/overlay/scripts/tilos-accounts" "$INITDIR/usr/bin/tilos-accounts"
-chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11" "$INITDIR/usr/bin/tilos-install" "$INITDIR/usr/bin/tilos-install-tui" "$INITDIR/usr/bin/tilos-play" "$INITDIR/usr/bin/tilos-poweroff" "$INITDIR/usr/bin/tilos-accounts"
+chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11" "$INITDIR/usr/bin/tilos-install" "$INITDIR/usr/bin/tilos-install-tui" "$INITDIR/usr/bin/tilos-check-updates" "$INITDIR/usr/bin/tilos-play" "$INITDIR/usr/bin/tilos-poweroff" "$INITDIR/usr/bin/tilos-accounts"
 mkdir -p "$INITDIR/games" "$INITDIR/apps" "$INITDIR/videos"
 
 cp "$ROOT/overlay/games/"* "$INITDIR/games/"

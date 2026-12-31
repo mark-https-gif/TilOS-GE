@@ -1,6 +1,16 @@
-/* TilOS Gaming Edition - установщик.
- * Шаги: язык -> часовой пояс -> выбор диска/раздела -> подтверждение
- * (по умолчанию выбрано "Отмена", чтобы случайно не стереть диск) -> установка.
+/* TilOS Gaming Edition - установщик (общий fb-движок).
+ *
+ * Один движок, два «скина»:
+ *   tilos-installer        -> графический интерфейс (плитки, панели);
+ *   tilos-installer --text -> «рисованный» консольный вариант (терминал-стиль,
+ *                             цветная шкала, кириллица на framebuffer).
+ *
+ * Шаги: язык RU/EN -> часовой пояс -> сеть (DHCP / Wi-Fi / пропустить) ->
+ * обновления (проверка связи + статус, UPDATES-FORMAT.md) -> режим ->
+ * выбор диска/раздела -> подтверждение (по умолчанию «Отмена», чтобы
+ * случайно не стереть диск) -> установка со «цветной шкалой».
+ *
+ * Рисует всё в /dev/fb0, клавиатура/геймпад читаются из /dev/input/event*.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -35,12 +45,14 @@ struct target { char dev[32]; char name[32]; long mb; int is_part; };
 static struct target targets[MAX_DEV];
 static int ntargets, sel;
 
-enum { ST_LANG = 0, ST_TZ, ST_MODE, ST_LIST, ST_CONFIRM, ST_RUN, ST_OK, ST_ERR };
+enum { ST_LANG = 0, ST_TZ, ST_NET, ST_UPDATE, ST_MODE, ST_LIST, ST_CONFIRM,
+       ST_RUN, ST_OK, ST_ERR };
 static int state = ST_LANG;
-static int lang = 0;             /* 0 = English, 1 = Русский */
+static int text_mode = 0;         /* --text: рисованный консольный вариант */
+static int lang = 0;              /* 0 = English, 1 = Русский */
 static int tz_sel = 0;
-static int mode_sel = 0;         /* 0 = alongside, 1 = auto (wipe), 2 = manual */
-static int confirm_sel = 0;      /* 0 = Cancel, 1 = Install */
+static int mode_sel = 0;          /* 0 = alongside, 1 = auto (wipe), 2 = manual */
+static int confirm_sel = 0;       /* 0 = Cancel, 1 = Install */
 
 static const char *lang_names[] = { "English", "Русский" };
 static const char *tz_zones[] = { "UTC", "Europe/Moscow", "Europe/Berlin",
@@ -52,6 +64,22 @@ static const char *tz_labels[] = { "UTC (UTC+0)", "Moscow (UTC+3)", "Berlin (UTC
 static pid_t child_pid;
 static char status_lines[16][100];
 static int nstatus;
+static int prog_num, prog_den;    /* цветная шкала (0/0 = ещё нет) */
+static char prog_label[64];
+
+/* --- сеть --- */
+static int net_sel = 0;           /* 0 = DHCP, 1 = Wi-Fi, 2 = skip */
+static int net_job = 0;           /* 0 = не запущено, 1 = идёт, 2 = готово ok, 3 = провал */
+static pid_t bg_pid = -1;
+static char net_lines[24][100];
+static int nnet_lines;
+static char wifi_ssid[64], wifi_pass[64];
+
+/* --- обновления --- */
+static int upd_sel = 0;           /* 0 = проверить, 1 = пропустить */
+static int upd_job = 0;           /* 0 = не запущено, 1 = идёт, 2 = готово */
+static char upd_lines[16][100];
+static int nupd_lines;
 
 static const char *T(const char *en, const char *ru) { return lang ? ru : en; }
 
@@ -130,7 +158,7 @@ static void text_c(int cx, int y, const char *s, unsigned int c)
 
 static unsigned int C_BG = 0x00060a10, C_BAR = 0x000a0e14, C_PANEL = 0x00121820;
 static unsigned int C_FG = 0x00f0f4f8, C_MUTED = 0x0090a0b0, C_GREEN = 0x00a8ff50;
-static unsigned int C_RED = 0x00ff5050, C_YELLOW = 0x00ffe850;
+static unsigned int C_RED = 0x00ff5050, C_YELLOW = 0x00ffe850, C_CYAN = 0x007fc0ff;
 
 /* ---------------------------------------------------------- input */
 enum { ACT_NONE = 0, ACT_LEFT, ACT_RIGHT, ACT_UP, ACT_DOWN, ACT_OK, ACT_BACK, ACT_EXIT };
@@ -213,7 +241,6 @@ static void scan_targets(void)
         snprintf(p, sizeof(p), "/sys/class/block/%s/partition", de->d_name);
         {
             int is_part = (access(p, F_OK) == 0);
-            /* в режиме авто показываем ТОЛЬКО целые диски */
             if (mode_sel == 1 && is_part) continue;
             snprintf(targets[ntargets].dev, sizeof(targets[ntargets].dev), "%s", "/dev/");
             strncat(targets[ntargets].dev, de->d_name,
@@ -226,6 +253,120 @@ static void scan_targets(void)
     }
     closedir(d);
     if (sel >= ntargets) sel = ntargets ? ntargets - 1 : 0;
+}
+
+/* ---------------------------------------------------------- helpers */
+
+/* Запустить команду в фоне, stdout/stderr -> log-файл. Возвращает pid. */
+static pid_t run_bg(const char *cmd, const char *log)
+{
+    pid_t p = fork();
+    if (p == 0) {
+        int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            dup2(fd, 1);
+            dup2(fd, 2);
+            if (fd > 2) close(fd);
+        }
+        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+        _exit(127);
+    }
+    return p;
+}
+
+/* Прочитать последние строки файла в массив (не более maxl строк по 99 симв.). */
+static void read_lines(const char *path, char arr[][100], int *n, int maxl)
+{
+    FILE *f = fopen(path, "r");
+    static char data[16384];
+    size_t got;
+    int i, lines = 0, starts[64], lens[64];
+    *n = 0;
+    if (!f) return;
+    got = fread(data, 1, sizeof(data) - 1, f);
+    fclose(f);
+    data[got] = 0;
+    starts[0] = 0; lens[0] = 0; lines = 1;
+    for (i = 0; i < (int)got && lines < 64; i++) {
+        if (data[i] == '\n') {
+            lens[lines - 1] = i - starts[lines - 1];
+            starts[lines] = i + 1;
+            lens[lines] = 0;
+            lines++;
+        }
+    }
+    lens[lines - 1] = (int)got - starts[lines - 1];
+    {
+        int first = lines > maxl ? lines - maxl : 0;
+        for (i = first; i < lines; i++) {
+            int len = lens[i];
+            if (len < 0) len = 0;
+            if (len > 99) len = 99;
+            memcpy(arr[*n], data + starts[i], (size_t)len);
+            arr[*n][len] = 0;
+            (*n)++;
+            if (*n >= maxl) break;
+        }
+    }
+}
+
+static void read_net_log(void)  { read_lines("/tmp/tilos-net.log", net_lines, &nnet_lines, 24); }
+static void read_upd_log(void)  { read_lines("/tmp/tilos-updates.log", upd_lines, &nupd_lines, 16); }
+
+/* экранирование аргумента одной кавычкой для /bin/sh */
+static void shellqs(char *out, size_t n, const char *s)
+{
+    char *o = out;
+    size_t left = n - 1;
+    if (left < 3) { out[0] = 0; return; }
+    *o++ = '\''; left--;
+    for (; *s && left > 3; s++) {
+        if (*s == '\'') {
+            if (left < 4) break;
+            *o++ = '\''; *o++ = '\\'; *o++ = '\''; *o++ = '\'';
+            left -= 4;
+        } else {
+            *o++ = *s;
+            left--;
+        }
+    }
+    *o++ = '\''; *o = 0;
+}
+
+/* Стартовать сеть: DHCP на всех проводных интерфейсах. */
+static void start_dhcp(void)
+{
+    static const char *cmd =
+        "for i in /sys/class/net/*; do n=${i##*/}; "
+        "case \"$n\" in lo|wlan*|virbr*|docker*|veth*) continue;; esac; "
+        "[ -d \"$i/wireless\" ] && continue; "
+        "ip link set \"$n\" up 2>/dev/null; "
+        "udhcpc -i \"$n\" -q -n -t 8 -T 3 -s /usr/bin/tilos-udhcpc.sh >/dev/null 2>&1 "
+        "&& echo \"DHCP OK: $n\" || echo \"DHCP no reply: $n\"; "
+        "done; echo '--- addresses ---'; "
+        "ip -4 addr show 2>/dev/null | grep 'inet ' | head -6";
+    nnet_lines = 0;
+    bg_pid = run_bg(cmd, "/tmp/tilos-net.log");
+    net_job = 1;
+}
+
+static void start_wifi(void)
+{
+    char cmd[320];
+    char qs[96], qp[96];
+    shellqs(qs, sizeof(qs), wifi_ssid);
+    shellqs(qp, sizeof(qp), wifi_pass);
+    snprintf(cmd, sizeof(cmd), "/usr/bin/tilos-wifi connect %s %s", qs, qp);
+    nnet_lines = 0;
+    bg_pid = run_bg(cmd, "/tmp/tilos-net.log");
+    net_job = 1;
+}
+
+static void start_updates(void)
+{
+    nupd_lines = 0;
+    bg_pid = run_bg("/usr/bin/tilos-check-updates", "/tmp/tilos-updates.log");
+    upd_job = 1;
 }
 
 static void read_log_tail(void)
@@ -257,15 +398,39 @@ static void read_log_tail(void)
             if (len > 95) len = 95;
             memcpy(status_lines[nstatus], data + starts[i], len);
             status_lines[nstatus][len] = 0;
+            if (strncmp(status_lines[nstatus], "PROGRESS:", 9) == 0) {
+                int nn = 0, dd = 0;
+                if (sscanf(status_lines[nstatus] + 9, "%d/%d", &nn, &dd) == 2 && dd > 0) {
+                    prog_num = nn;
+                    prog_den = dd;
+                    prog_label[0] = 0;
+                    {
+                        const char *sp = strchr(status_lines[nstatus] + 9, ' ');
+                        if (sp) {
+                            size_t k = 0;
+                            sp++;
+                            while (*sp && k < (size_t)(sizeof(prog_label) - 1)) {
+                                if (*sp == '\r') break;
+                                prog_label[k++] = *sp++;
+                            }
+                            prog_label[k] = 0;
+                        }
+                    }
+                }
+                nstatus--; /* метку прогресса в строки не показываем */
+                continue;
+            }
             nstatus++;
         }
     }
 }
 
+/* ------------------------------------------------------- install */
 static void start_install(void)
 {
     if (ntargets == 0) return;
     unlink("/tmp/tilos-install.log");
+    prog_num = 0; prog_den = 0;
     child_pid = fork();
     if (child_pid == 0) {
         int logfd = open("/tmp/tilos-install.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -283,6 +448,8 @@ static void start_install(void)
     read_log_tail();
 }
 
+/* --------------------------------------------------------- UI: общее */
+
 static void button(int x, int y, int w, const char *label, int active)
 {
     rect(x, y, w, 28 * S, active ? 0x001c2a1c : C_PANEL);
@@ -290,6 +457,129 @@ static void button(int x, int y, int w, const char *label, int active)
     text_c(x + w / 2, y + 6 * S, label, active ? C_GREEN : C_MUTED);
 }
 
+/* Цветная шкала прогресса: num/den сегментов, прямоугольники. */
+static void bar(int x, int y, int w, int h, int num, int den)
+{
+    int i, seg = den > 0 ? den : 1;
+    int bw = (w - (seg - 1) * 2) / seg;
+    if (bw < 2) bw = 2;
+    for (i = 0; i < seg; i++) {
+        int on = num > i;
+        rect(x + i * (bw + 2), y, bw, h, on ? C_GREEN : 0x00262a30);
+    }
+}
+
+/* Экранная клавиатура (общая для обеих кожи): ввод Wi-Fi SSID/пароля.
+ * secret рисует '*'. Возврат: 1 = OK, 0 = отмена. */
+static int osk_text(char *line, size_t size, const char *en, const char *ru, int secret)
+{
+    static const char *rows[4] = {
+        "1234567890",
+        "qwertyuiop",
+        "asdfghjkl",
+        "zxcvbnm-_.",
+    };
+    static const char *acts[4] = { "SPACE", "DEL", "OK", "BACK" };
+    const int rn = 4, cell = 36 * S, row_h = 44 * S, arn = rn + 1;
+    int r = 0, c = 0, len = 0, done = 0;
+    size_t cap = size - 1;
+
+    rect(0, 0, W, H, C_BG);
+    rect(0, 0, W, 46 * S, C_BAR);
+    rect(0, 46 * S, W, 2, 0x00203030);
+    text_c(W / 2, 8 * S, T(en, ru), C_GREEN);
+
+    for (;;) {
+        int i, k, act;
+        char show[128];
+        rect(0, 0, W, 46 * S, C_BAR);
+        rect(0, 46 * S, W, 2, 0x00203030);
+        text_c(W / 2, 8 * S, T(en, ru), C_GREEN);
+
+        if (secret) {
+            for (i = 0; i < len && i < 120; i++) show[i] = '*';
+            show[i < 120 ? i : 120] = 0;
+        } else {
+            size_t l = (size_t)len;
+            if (l > 120) l = 120;
+            memcpy(show, line, l);
+            show[l] = 0;
+        }
+        frame(W / 2 - 220 * S, 56 * S, 440 * S, 40 * S, 2, C_GREEN);
+        text_c(W / 2, 68 * S, show[0] ? show : "_", C_FG);
+
+        for (i = 0; i < rn; i++) {
+            int nk = (int)strlen(rows[i]);
+            int wrow = nk * (cell + 6 * S) - 6 * S;
+            int x = (W - wrow) / 2;
+            for (k = 0; k < nk; k++) {
+                char b[2] = { rows[i][k], 0 };
+                int sel = (r == i) && (c == k);
+                rect(x + k * (cell + 6 * S), 116 * S + i * row_h, cell, row_h - 8 * S,
+                     sel ? 0x001c3a1c : 0x00262e38);
+                frame(x + k * (cell + 6 * S), 116 * S + i * row_h, cell, row_h - 8 * S,
+                      sel ? 2 : 1, sel ? C_GREEN : C_MUTED);
+                text_c(x + k * (cell + 6 * S) + cell / 2, 116 * S + i * row_h + 10 * S,
+                       b, C_FG);
+            }
+        }
+        {
+            int aw = 190 * S, n = 4, total = n * aw + (n - 1) * 8 * S;
+            int x = (W - total) / 2;
+            int ay = 116 * S + rn * row_h + 12 * S;
+            for (i = 0; i < n; i++) {
+                int sel = (r == rn) && (c == i);
+                rect(x + i * (aw + 8 * S), ay, aw, row_h - 8 * S,
+                     sel ? 0x001c3a1c : 0x00262e38);
+                frame(x + i * (aw + 8 * S), ay, aw, row_h - 8 * S,
+                      sel ? 2 : 1, sel ? C_GREEN : C_MUTED);
+                text_c(x + i * (aw + 8 * S) + aw / 2, ay + 10 * S, acts[i], C_FG);
+            }
+            text_c(W / 2, ay + row_h + 8 * S,
+                   T("A - key   B - backspace   OK - confirm", "A - символ   B - стереть   OK - готово"), C_MUTED);
+        }
+
+        act = poll_action(60);
+        if (act == ACT_BACK) {
+            if (len > 0) len--;              /* backspace */
+            continue;
+        }
+        if (r < rn) {
+            int nk = (int)strlen(rows[r]);
+            if (act == ACT_LEFT)  { c = (c + nk - 1) % nk; continue; }
+            if (act == ACT_RIGHT) { c = (c + 1) % nk; continue; }
+            if (act == ACT_UP)    { r = (r + rn - 1) % arn; continue; }
+            if (act == ACT_DOWN)  { r = (r + 1) % arn; continue; }
+            if (act == ACT_OK) {
+                if ((size_t)len < cap) { line[len++] = rows[r][c]; line[len] = 0; }
+                continue;
+            }
+        } else {
+            if (act == ACT_LEFT)  { c = (c + 3) % 4; continue; }
+            if (act == ACT_RIGHT) { c = (c + 1) % 4; continue; }
+            if (act == ACT_UP)    { r = rn - 1; continue; }
+            if (act == ACT_DOWN)  { r = 0; continue; }
+            if (act == ACT_OK) {
+                if (c == 0) {
+                    if ((size_t)len < cap) { line[len++] = ' '; line[len] = 0; }
+                } else if (c == 1) {
+                    if (len > 0) len--;
+                } else if (c == 2) {
+                    done = 1;
+                } else {
+                    return 0;
+                }
+                continue;
+            }
+        }
+        if (done) break;
+        if (quit_flag) break;
+    }
+    line[len] = 0;
+    return 1;
+}
+
+/* ----------------------------------------------------- GUI-скин */
 static void draw(void)
 {
     int i, y;
@@ -330,6 +620,68 @@ static void draw(void)
         }
         text_c(W / 2, H - 26 * S, T("UP/DOWN - select   A - next   B - back",
                                     "ВВЕРХ/ВНИЗ - выбор   A - далее   B - назад"), C_MUTED);
+    } else if (state == ST_NET) {
+        static const char *net_labs[4];
+        int nitems = (net_job != 0) ? 4 : 3;
+        net_labs[0] = T("Auto - Ethernet (DHCP)", "Авто - Ethernet (DHCP)");
+        net_labs[1] = T("Wi-Fi - connect", "Wi-Fi - подключить");
+        net_labs[2] = T("No network - skip", "Без сети - пропустить");
+        if (nitems == 4)
+            net_labs[3] = net_job == 1
+                ? T("  ... running ...", "  ... идёт ...")
+                : T("Continue ->", "Далее ->");
+        text_c(W / 2, 70 * S, T("Network setup", "Настройка сети"), C_FG);
+        y = 120 * S;
+        for (i = 0; i < nitems; i++) {
+            int is = (i == net_sel);
+            if (is) {
+                rect(60 * S, y - 2 * S, W - 120 * S, 24 * S, 0x001c2a1c);
+                frame(60 * S, y - 2 * S, W - 120 * S, 24 * S, 2, C_GREEN);
+            }
+            text_c(W / 2, y, net_labs[i], is ? C_GREEN : C_FG);
+            y += 32 * S;
+        }
+        if (nnet_lines > 0) {
+            int maxd = nnet_lines > 6 ? 6 : nnet_lines;
+            int yy = y + 4 * S;
+            for (i = 0; i < maxd; i++)
+                text_c(W / 2, yy, net_lines[i], C_MUTED), yy += 18 * S;
+        } else if (net_job == 0) {
+            text_c(W / 2, y + 4 * S, T("Connect now or skip - DHCP will be tried on ethernet ports.",
+                                      "Подключите сейчас или пропустите - DHCP попробует проводные порты."), C_MUTED);
+        }
+        text_c(W / 2, H - 26 * S, T("UP/DOWN - select   A - start/skip   B - back",
+                                    "ВВЕРХ/ВНИЗ - выбор   A - начать/далее   B - назад"), C_MUTED);
+    } else if (state == ST_UPDATE) {
+        static const char *upd_labs[3];
+        int nitems = (upd_job != 0) ? 3 : 2;
+        upd_labs[0] = T("Check for updates", "Проверить обновления");
+        upd_labs[1] = T("Skip updates", "Пропустить обновления");
+        if (nitems == 3)
+            upd_labs[2] = upd_job == 1
+                ? T("  ... checking ...", "  ... проверка ...")
+                : T("Continue ->", "Далее ->");
+        text_c(W / 2, 70 * S, T("Updates", "Обновления"), C_FG);
+        text_c(W / 2, 100 * S, T("Connectivity check + update status (no package manager yet).",
+                                 "Проверка связи и статус обновлений (пакетный менеджер - после релиза)."), C_MUTED);
+        y = 150 * S;
+        for (i = 0; i < nitems; i++) {
+            int is = (i == upd_sel);
+            if (is) {
+                rect(60 * S, y - 2 * S, W - 120 * S, 24 * S, 0x001c2a1c);
+                frame(60 * S, y - 2 * S, W - 120 * S, 24 * S, 2, C_GREEN);
+            }
+            text_c(W / 2, y, upd_labs[i], is ? C_GREEN : C_FG);
+            y += 32 * S;
+        }
+        if (nupd_lines > 0) {
+            int maxd = nupd_lines > 8 ? 8 : nupd_lines;
+            int yy = y + 4 * S;
+            for (i = 0; i < maxd; i++)
+                text_c(W / 2, yy, upd_lines[i], C_MUTED), yy += 18 * S;
+        }
+        text_c(W / 2, H - 26 * S, T("UP/DOWN - select   A - check/skip   B - back",
+                                    "ВВЕРХ/ВНИЗ - выбор   A - проверить/далее   B - назад"), C_MUTED);
     } else if (state == ST_MODE) {
         static const char *mode_labs[3];
         mode_labs[0] = T("Alongside Windows (5-8 GB partition)", "Рядом с Windows (раздел 5-8 ГБ)");
@@ -455,7 +807,13 @@ static void draw(void)
     } else if (state == ST_RUN) {
         text_c(W / 2, 78 * S, T("INSTALLING... DO NOT POWER OFF",
                                 "УСТАНОВКА... НЕ ВЫКЛЮЧАЙТЕ ПИТАНИЕ"), C_YELLOW);
-        y = 126 * S;
+        if (prog_den > 0) {
+            int bw = W - 120 * S;
+            bar((W - bw) / 2, 104 * S, bw, 14 * S, prog_num, prog_den);
+            if (prog_label[0])
+                text_c(W / 2, 122 * S, prog_label, C_GREEN);
+        }
+        y = 150 * S;
         for (i = 0; i < nstatus; i++) {
             text(24 * S, y, status_lines[i], C_FG);
             y += 18 * S;
@@ -485,12 +843,208 @@ static void draw(void)
     rect(0, H - 2 * S, W, 2 * S, C_GREEN);
 }
 
-int main(void)
+/* ----------------------------------------------------- текстовый скин */
+/* Рисованный «терминал»: те же данные/состояния, консольный вид. */
+static void titem(int y, const char *label, int sel)
+{
+    text(14 * S, y, sel ? ">" : " ", sel ? C_GREEN : C_MUTED);
+    text(34 * S, y, label, sel ? C_GREEN : C_MUTED);
+}
+
+static void text_head(const char *step, const char *title)
+{
+    rect(0, 0, W, 26 * S, 0x00141a20);
+    rect(0, 26 * S, W, 1, 0x00304048);
+    text(12 * S, 5 * S, T("TilOS Installer", "Установщик TilOS"), C_CYAN);
+    text(W - 12 * S - text_w(T("Esc/B - exit", "Esc/B - выход")), 5 * S,
+         T("Esc/B - exit", "Esc/B - выход"), C_MUTED);
+    rect(0, 46 * S, W, 1, 0x00182028);
+    text(12 * S, 52 * S, step, C_YELLOW);
+    text(12 * S, 74 * S, title, C_FG);
+}
+
+static void draw_text(void)
+{
+    int i, y;
+    rect(0, 0, W, H, 0x00080a0c);
+
+    if (state == ST_LANG) {
+        text_head(T("STEP 1/9 - LANGUAGE", "ШАГ 1/9 - ЯЗЫК"), "");
+        y = 110 * S;
+        titem(y, "English", lang == 0); y += 30 * S;
+        titem(y, "Русский", lang == 1);
+    } else if (state == ST_TZ) {
+        text_head(T("STEP 2/9 - TIMEZONE", "ШАГ 2/9 - ПОЯС"), "");
+        y = 110 * S;
+        for (i = 0; i < NTZ; i++) {
+            titem(y, tz_labels[i], i == tz_sel);
+            y += 30 * S;
+        }
+    } else if (state == ST_NET) {
+        int nitems = (net_job != 0) ? 4 : 3;
+        text_head(T("STEP 3/9 - NETWORK", "ШАГ 3/9 - СЕТЬ"), "");
+        y = 110 * S;
+        titem(y, T("Auto - Ethernet (DHCP)", "Авто - Ethernet (DHCP)"), net_sel == 0); y += 30 * S;
+        titem(y, T("Wi-Fi - connect", "Wi-Fi - подключить"), net_sel == 1); y += 30 * S;
+        titem(y, T("No network - skip", "Без сети - пропустить"), net_sel == 2); y += 30 * S;
+        if (nitems == 4)
+            titem(y, net_job == 1 ? T("... running ...", "... идёт ...")
+                                  : T("Continue ->", "Далее ->"), net_sel == 3);
+        y += 40 * S;
+        if (nnet_lines > 0) {
+            int maxd = nnet_lines > 8 ? 8 : nnet_lines;
+            for (i = 0; i < maxd; i++) {
+                text(14 * S, y, "  " , C_MUTED);
+                text(34 * S, y, net_lines[i], C_MUTED);
+                y += 20 * S;
+            }
+        }
+    } else if (state == ST_UPDATE) {
+        int nitems = (upd_job != 0) ? 3 : 2;
+        text_head(T("STEP 4/9 - UPDATES", "ШАГ 4/9 - ОБНОВЛЕНИЯ"), "");
+        y = 110 * S;
+        titem(y, T("Check for updates", "Проверить обновления"), upd_sel == 0); y += 30 * S;
+        titem(y, T("Skip updates", "Пропустить обновления"), upd_sel == 1); y += 30 * S;
+        if (nitems == 3)
+            titem(y, upd_job == 1 ? T("... checking ...", "... проверка ...")
+                                  : T("Continue ->", "Далее ->"), upd_sel == 2);
+        y += 40 * S;
+        if (nupd_lines > 0) {
+            int maxd = nupd_lines > 8 ? 8 : nupd_lines;
+            for (i = 0; i < maxd; i++) {
+                text(14 * S, y, "  ", C_MUTED);
+                text(34 * S, y, upd_lines[i], C_MUTED);
+                y += 20 * S;
+            }
+        } else {
+            text(34 * S, y, T("Connectivity check + status only (no package manager yet).",
+                              "Только проверка связи и статус (менеджера пакетов ещё нет)."), C_MUTED);
+        }
+    } else if (state == ST_MODE) {
+        text_head(T("STEP 5/9 - INSTALL MODE", "ШАГ 5/9 - РЕЖИМ"), "");
+        y = 110 * S;
+        titem(y, T("Alongside Windows (5-8 GB partition)", "Рядом с Windows (раздел 5-8 ГБ)"), mode_sel == 0); y += 30 * S;
+        titem(y, T("Auto: wipe whole disk", "Авто: стереть весь диск"), mode_sel == 1); y += 30 * S;
+        titem(y, T("Manual: custom partitioning", "Вручную: ручная разметка"), mode_sel == 2);
+        y += 44 * S;
+        text(34 * S, y, T("Alongside: Windows stays, partition for TilOS created.", 
+                          "Рядом: Windows сохранится, создастся раздел для TilOS."), C_MUTED); y += 20 * S;
+        text(34 * S, y, T("Auto: whole disk erased.", "Авто: весь диск стирается."), C_MUTED); y += 20 * S;
+        text(34 * S, y, T("Manual: partition first via parted, then pick a partition.", 
+                          "Вручную: сначала parted, затем выбрать раздел."), C_MUTED);
+    } else if (state == ST_LIST) {
+        text_head(T("STEP 6/9 - TARGET DISK", "ШАГ 6/9 - ДИСК"), T("Select device", "Выберите устройство"));
+        y = 110 * S;
+        if (mode_sel == 1)
+            text(34 * S, y, T("Auto: disk to ERASE (>= 3 GB)", "Авто: диск для СТИРАНИЯ (>= 3 ГБ)"), C_RED), y += 24 * S;
+        else if (mode_sel == 2)
+            text(34 * S, y, T("Manual: partition/disk (>= 3 GB)", "Вручную: раздел/диск (>= 3 ГБ)"), C_FG), y += 24 * S;
+        else
+            text(34 * S, y, T("Alongside: Windows disk (>= 3 GB)", "Рядом: диск Windows (>= 3 ГБ)"), C_FG), y += 24 * S;
+        if (ntargets == 0)
+            text(34 * S, y, T("No suitable block devices found.", "Подходящие диски не найдены."), C_RED), y += 24 * S;
+        for (i = 0; i < ntargets && i < 12; i++) {
+            char line[100];
+            snprintf(line, sizeof(line), "%-12s %6ld MB  %s",
+                     targets[i].dev, targets[i].mb,
+                     targets[i].is_part
+                         ? T("partition", "раздел")
+                         : T("WHOLE DISK (erase!)", "ЦЕЛЫЙ ДИСК (стереть!)"));
+            titem(y, line, i == sel);
+            y += 26 * S;
+        }
+    } else if (state == ST_CONFIRM) {
+        char l1[120], l2[120];
+        text_head(T("STEP 7/9 - CONFIRM", "ШАГ 7/9 - ПОДТВЕРЖДЕНИЕ"), "");
+        text_c(W / 2, 116 * S, T("CONFIRM INSTALLATION", "ПОДТВЕРДИТЕ УСТАНОВКУ"), C_YELLOW);
+        snprintf(l1, sizeof(l1), "%s: %s (%ld MB) - %s",
+                 T("Target", "Цель"), targets[sel].dev, targets[sel].mb,
+                 targets[sel].is_part ? T("existing partition", "существующий раздел") : T("WHOLE DISK", "ЦЕЛЫЙ ДИСК"));
+        text_c(W / 2, 150 * S, l1, C_FG);
+        if (mode_sel == 1)
+            snprintf(l2, sizeof(l2), "%s",
+                     T("Will ERASE the whole disk, create ESP + TILOS ext4.",
+                         "Весь диск будет СТЁРТ, созданы ESP + TILOS ext4."));
+        else if (mode_sel == 2)
+            snprintf(l2, sizeof(l2), "%s",
+                     targets[sel].is_part
+                         ? T("Will FORMAT it ext4 (TILOSROOT) and add GRUB/UEFI entry.",
+                             "Будет ФОРМАТИРОВАН в ext4 (TILOSROOT), добавлен GRUB/UEFI пункт.")
+                         : T("Will ERASE the whole disk, create ESP + TILOS ext4.",
+                             "Весь диск будет СТЁРТ, созданы ESP + TILOS ext4."));
+        else
+            snprintf(l2, sizeof(l2), "%s",
+                     T("Will shrink Windows NTFS, create 5-8 GB partition, install alongside.",
+                         "Будет сжат Windows NTFS, создан раздел 5-8 ГБ, установка рядом."));
+        text_c(W / 2, 176 * S, l2, C_FG);
+        text_c(W / 2, 214 * S, T("ALL DATA ON TARGET WILL BE LOST!",
+                                 "ВСЕ ДАННЫЕ НА ЦЕЛИ БУДУТ ПОТЕРЯНЫ!"), C_RED);
+        {
+            int bw1 = text_w(T("[ CANCEL ]  ", "[ ОТМЕНА ]  "));
+            int bw2 = text_w(T("[ INSTALL ]", "[ УСТАНОВИТЬ ]"));
+            int x = (W - (bw1 + bw2)) / 2;
+            text(x, 290 * S, T("[ CANCEL ]", "[ ОТМЕНА ]"), confirm_sel == 0 ? C_RED : C_MUTED);
+            text(x + bw1, 290 * S, T("[ INSTALL ]", "[ УСТАНОВИТЬ ]"), confirm_sel == 1 ? C_GREEN : C_MUTED);
+        }
+        text_c(W / 2, 330 * S, T("Default is CANCEL. Right/A selects INSTALL.",
+                                 "По умолчанию ОТМЕНА. Вправо, затем A - установить."), C_MUTED);
+    } else if (state == ST_RUN) {
+        char h[120];
+        text_head(T("STEP 8/9 - INSTALLING", "ШАГ 8/9 - УСТАНОВКА"), "");
+        snprintf(h, sizeof(h), "%s  %s: %s", T("DO NOT POWER OFF", "НЕ ВЫКЛЮЧАЙТЕ"), 
+                 T("Target", "Цель"), targets[sel].dev);
+        text(14 * S, 110 * S, h, C_YELLOW);
+        if (prog_den > 0) {
+            int bw = W - 60 * S;
+            bar(30 * S, 140 * S, bw, 14 * S, prog_num, prog_den);
+            {
+                char pct[24];
+                snprintf(pct, sizeof(pct), "  %d%%", (int)((long)prog_num * 100 / prog_den));
+                text(30 * S + bw + 8 * S, 140 * S, pct, C_GREEN);
+                if (prog_label[0])
+                    text(30 * S, 158 * S, prog_label, C_GREEN);
+            }
+        }
+        y = 192 * S;
+        for (i = 0; i < nstatus; i++) {
+            text(14 * S, y, status_lines[i], C_FG);
+            y += 18 * S;
+        }
+    } else if (state == ST_OK) {
+        char l[120];
+        text_head(T("STEP 9/9 - DONE", "ШАГ 9/9 - ГОТОВО"), "");
+        text_c(W / 2, 120 * S, T("INSTALLATION COMPLETE", "УСТАНОВКА ЗАВЕРШЕНА"), C_GREEN);
+        snprintf(l, sizeof(l), "%s: %s", T("Installed to", "Установлено на"), targets[sel].dev);
+        text_c(W / 2, 160 * S, l, C_FG);
+        text_c(W / 2, 200 * S, T("Remove media and reboot.", "Уберите носитель и перезагрузитесь."), C_MUTED);
+        text_c(W / 2, 260 * S, T("A - REBOOT NOW", "A - ПЕРЕЗАГРУЗИТЬ"), C_GREEN);
+        text_c(W / 2, 290 * S, T("B - EXIT TO MENU", "B - ВЫХОД В МЕНЮ"), C_MUTED);
+    } else if (state == ST_ERR) {
+        text_head(T("INSTALLATION FAILED", "ОШИБКА УСТАНОВКИ"), "");
+        y = 110 * S;
+        for (i = 0; i < nstatus; i++) {
+            text(14 * S, y, status_lines[i], C_FG);
+            y += 18 * S;
+        }
+        text(14 * S, H - 60 * S, T("B - BACK TO DEVICE LIST", "B - НАЗАД К ВЫБОРУ ДИСКА"), C_YELLOW);
+    }
+    rect(0, H - 2 * S, W, 2 * S, C_GREEN);
+}
+
+static void redraw(void)
+{
+    if (text_mode) draw_text(); else draw();
+}
+
+int main(int argc, char **argv)
 {
     int fbfd;
     struct fb_var_screeninfo vi;
     struct fb_fix_screeninfo fi;
-    long long last_log = 0;
+    long long last_log = 0, last_net = 0, last_upd = 0;
+
+    if (argc > 1 && strcmp(argv[1], "--text") == 0)
+        text_mode = 1;
 
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
@@ -511,7 +1065,7 @@ int main(void)
     open_devices();
     scan_targets();
     state = ST_LANG;
-    draw();
+    redraw();
 
     while (!quit_flag) {
         int act = poll_action(100);
@@ -521,51 +1075,129 @@ int main(void)
             if (r == child_pid) {
                 read_log_tail();
                 state = (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? ST_OK : ST_ERR;
-                draw();
+                redraw();
             } else {
                 long long now = (long long)time(NULL);
                 if (now != last_log) {
                     last_log = now;
                     read_log_tail();
-                    draw();
+                    redraw();
                 }
             }
             continue;
         }
+        if (state == ST_NET && net_job == 1) {
+            int st = 0;
+            pid_t r = waitpid(bg_pid, &st, WNOHANG);
+            long long now = (long long)time(NULL);
+            if (r == bg_pid) {
+                net_job = (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 2 : 3;
+                bg_pid = -1;
+                read_net_log();
+                redraw();
+            } else if (now != last_net) {
+                last_net = now;
+                read_net_log();
+                redraw();
+            }
+        }
+        if (state == ST_UPDATE && upd_job == 1) {
+            int st = 0;
+            pid_t r = waitpid(bg_pid, &st, WNOHANG);
+            long long now = (long long)time(NULL);
+            if (r == bg_pid) {
+                upd_job = 2;
+                bg_pid = -1;
+                read_upd_log();
+                redraw();
+            } else if (now != last_upd) {
+                last_upd = now;
+                read_upd_log();
+                redraw();
+            }
+        }
         if (act == ACT_NONE) continue;
         if (state == ST_LANG) {
             if (act == ACT_BACK || act == ACT_EXIT) break;
-            if (act == ACT_UP || act == ACT_DOWN) { lang = !lang; draw(); }
-            else if (act == ACT_OK) { state = ST_TZ; draw(); }
+            if (act == ACT_UP || act == ACT_DOWN) { lang = !lang; redraw(); }
+            else if (act == ACT_OK) { state = ST_TZ; redraw(); }
         } else if (state == ST_TZ) {
-            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_LANG; draw(); }
-            else if (act == ACT_UP) { tz_sel = (tz_sel + NTZ - 1) % NTZ; draw(); }
-            else if (act == ACT_DOWN) { tz_sel = (tz_sel + 1) % NTZ; draw(); }
-            else if (act == ACT_OK) { state = ST_MODE; draw(); }
+            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_LANG; redraw(); }
+            else if (act == ACT_UP) { tz_sel = (tz_sel + NTZ - 1) % NTZ; redraw(); }
+            else if (act == ACT_DOWN) { tz_sel = (tz_sel + 1) % NTZ; redraw(); }
+            else if (act == ACT_OK) { state = ST_NET; redraw(); }
+        } else if (state == ST_NET) {
+            int nitems = (net_job != 0) ? 4 : 3;
+            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_TZ; redraw(); }
+            else if (act == ACT_UP) { net_sel = (net_sel + nitems - 1) % nitems; redraw(); }
+            else if (act == ACT_DOWN) { net_sel = (net_sel + 1) % nitems; redraw(); }
+            else if (act == ACT_OK) {
+                if (net_sel == 0) {
+                    start_dhcp();
+                    redraw();
+                } else if (net_sel == 1) {
+                    int got = 0;
+                    if (osk_text(wifi_ssid, sizeof(wifi_ssid),
+                                 "WI-FI: NETWORK NAME (SSID)", "WI-FI: ИМЯ СЕТИ (SSID)", 0) == 1 &&
+                        wifi_ssid[0]) {
+                        if (osk_text(wifi_pass, sizeof(wifi_pass),
+                                     "WI-FI: PASSWORD (empty = open)", "WI-FI: ПАРОЛЬ (пусто = открытая)", 1) == 1)
+                            got = 1;
+                    }
+                    if (got) {
+                        start_wifi();
+                    }
+                    redraw();
+                } else if (net_sel == 2) {
+                    net_job = 2;   /* пропустить */
+                    redraw();
+                } else if (net_sel == 3 && nitems == 4 && net_job != 1) {
+                    state = ST_UPDATE;
+                    upd_sel = 0;
+                    redraw();
+                }
+            }
+        } else if (state == ST_UPDATE) {
+            int nitems = (upd_job != 0) ? 3 : 2;
+            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_NET; redraw(); }
+            else if (act == ACT_UP) { upd_sel = (upd_sel + nitems - 1) % nitems; redraw(); }
+            else if (act == ACT_DOWN) { upd_sel = (upd_sel + 1) % nitems; redraw(); }
+            else if (act == ACT_OK) {
+                if (upd_sel == 0 && upd_job == 0) {
+                    start_updates();
+                    redraw();
+                } else if (upd_sel == 1) {
+                    state = ST_MODE;
+                    redraw();
+                } else if (upd_sel == 2 && nitems == 3 && upd_job != 1) {
+                    state = ST_MODE;
+                    redraw();
+                }
+            }
         } else if (state == ST_MODE) {
-            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_TZ; draw(); }
-            else if (act == ACT_UP) { mode_sel = (mode_sel + 2) % 3; draw(); }
-            else if (act == ACT_DOWN) { mode_sel = (mode_sel + 1) % 3; draw(); }
-            else if (act == ACT_OK) { state = ST_LIST; scan_targets(); draw(); }
+            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_UPDATE; redraw(); }
+            else if (act == ACT_UP) { mode_sel = (mode_sel + 2) % 3; redraw(); }
+            else if (act == ACT_DOWN) { mode_sel = (mode_sel + 1) % 3; redraw(); }
+            else if (act == ACT_OK) { state = ST_LIST; scan_targets(); redraw(); }
         } else if (state == ST_LIST) {
-            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_TZ; draw(); }
-            else if (act == ACT_UP && ntargets) { sel = (sel + ntargets - 1) % ntargets; draw(); }
-            else if (act == ACT_DOWN && ntargets) { sel = (sel + 1) % ntargets; draw(); }
-            else if (act == ACT_OK && ntargets) { confirm_sel = 0; state = ST_CONFIRM; draw(); }
+            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_MODE; redraw(); }
+            else if (act == ACT_UP && ntargets) { sel = (sel + ntargets - 1) % ntargets; redraw(); }
+            else if (act == ACT_DOWN && ntargets) { sel = (sel + 1) % ntargets; redraw(); }
+            else if (act == ACT_OK && ntargets) { confirm_sel = 0; state = ST_CONFIRM; redraw(); }
         } else if (state == ST_CONFIRM) {
-            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_LIST; draw(); }
-            else if (act == ACT_LEFT) { confirm_sel = 0; draw(); }
-            else if (act == ACT_RIGHT) { confirm_sel = 1; draw(); }
-            else if (act == ACT_UP) { confirm_sel = 0; draw(); }
-            else if (act == ACT_DOWN) { confirm_sel = 1; draw(); }
+            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_LIST; redraw(); }
+            else if (act == ACT_LEFT) { confirm_sel = 0; redraw(); }
+            else if (act == ACT_RIGHT) { confirm_sel = 1; redraw(); }
+            else if (act == ACT_UP) { confirm_sel = 0; redraw(); }
+            else if (act == ACT_DOWN) { confirm_sel = 1; redraw(); }
             else if (act == ACT_OK) {
                 if (confirm_sel == 1) {
                     drain_inputs();
                     start_install();
-                    draw();
+                    redraw();
                 } else {
                     state = ST_LIST;
-                    draw();
+                    redraw();
                 }
             }
         } else if (state == ST_OK) {
@@ -580,7 +1212,7 @@ int main(void)
             if (act == ACT_BACK || act == ACT_EXIT) {
                 state = ST_LIST;
                 scan_targets();
-                draw();
+                redraw();
             }
         }
     }

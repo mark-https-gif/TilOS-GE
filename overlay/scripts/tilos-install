@@ -44,6 +44,7 @@ verify_rootfs() {
         echo "ERROR: integrity manifest /usr/share/tilos/ROOTFS.SHA256SUMS not found"
         exit 1
     fi
+    echo "PROGRESS:1/7 Verify files (SHA-256)"
     echo "Verifying system files integrity..."
     if ! ( cd / && sha256sum -c /usr/share/tilos/ROOTFS.SHA256SUMS ) >/tmp/rootfs-verify.log 2>&1; then
         echo "ERROR: system files integrity check FAILED:"
@@ -56,6 +57,7 @@ verify_rootfs() {
 
 copy_rootfs() {
     verify_rootfs
+    echo "PROGRESS:2/7 Copying system files"
     echo "Copying system files to target..."
     ( cd / && tar -cf - bin etc init lib lib64 usr var apps games videos boot ) | tar -xf - -C /mnt/tilos-root
     mkdir -p /mnt/tilos-root/proc /mnt/tilos-root/sys /mnt/tilos-root/dev \
@@ -63,6 +65,7 @@ copy_rootfs() {
              /mnt/tilos-root/root /mnt/tilos-root/home /mnt/tilos-root/media \
              /mnt/tilos-root/var/log /mnt/tilos-root/var/run
     chmod 1777 /mnt/tilos-root/tmp 2>/dev/null || true
+    echo "PROGRESS:3/7 Configuring (timezone/language)"
     echo "Applying timezone and language..."
     mkdir -p /mnt/tilos-root/etc
     if [ -f "/usr/share/zoneinfo/$TZ_NAME" ]; then
@@ -127,6 +130,7 @@ if [ "$IS_PART" = "0" ]; then
     esac
     [ -b "$P1" ] || { echo "ERROR: partition $P1 did not appear"; exit 1; }
     [ -b "$P2" ] || { echo "ERROR: partition $P2 did not appear"; exit 1; }
+    echo "PROGRESS:4/7 Partitioning and formatting"
     echo "Formatting ESP and root..."
     mkfs.vfat -F 32 -n TILOS_ESP "$P1" >/dev/null
     mkfs.ext4 -F -L TILOSROOT "$P2" >/dev/null
@@ -134,14 +138,17 @@ if [ "$IS_PART" = "0" ]; then
     mount -t vfat "$P1" /mnt/tilos-esp
     mount -t ext4 "$P2" /mnt/tilos-root
     install_grub_files /mnt/tilos-esp
+    echo "PROGRESS:5/7 Installing bootloader"
     echo "Bootloader files copied to ESP."
     copy_rootfs
     write_grub_cfg "PARTLABEL=TILOSROOT"
+    echo "PROGRESS:6/7 Syncing to disk"
     echo "Syncing to disk..."
     sync
     echo "Unmounting..."
     umount /mnt/tilos-root
     umount /mnt/tilos-esp
+    echo "PROGRESS:7/7 Done"
     echo "INSTALL OK: TilOS installed on $P2 (EFI: $P1)"
     exit 0
 fi
@@ -156,6 +163,7 @@ if parted -s "$DISK" print 2>/dev/null | grep -q "Partition Table: gpt"; then
     ROOT_ARG="PARTLABEL=TILOSROOT"
 fi
 umount "$TARGET" 2>/dev/null || true
+echo "PROGRESS:4/7 Partitioning and formatting"
 echo "Formatting $TARGET as ext4 (label TILOSROOT)..."
 mkfs.ext4 -F -L TILOSROOT "$TARGET" >/dev/null
 mkdir -p /mnt/tilos-root /mnt/tilos-esp /mnt/tilos-linux
@@ -178,6 +186,7 @@ for p in /sys/class/block/${DISK_NAME}*; do
 done
 if [ -n "$ESP_DEV" ]; then
     echo "Found ESP: $ESP_DEV"
+    echo "PROGRESS:5/7 Installing bootloader"
     install_grub_files /mnt/tilos-esp
     # запись UEFI boot entry (если efivars доступны)
     if [ -d /sys/firmware/efi ]; then
@@ -226,9 +235,11 @@ fi
 
 copy_rootfs
 write_grub_cfg "$ROOT_ARG"
+echo "PROGRESS:6/7 Syncing to disk"
 echo "Syncing to disk..."
 sync
 echo "Unmounting..."
 umount /mnt/tilos-root
 umount /mnt/tilos-esp 2>/dev/null || true
+echo "PROGRESS:7/7 Done"
 echo "INSTALL OK: TilOS installed on $TARGET"

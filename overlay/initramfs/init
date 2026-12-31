@@ -14,6 +14,14 @@ mount -t tmpfs tmpfs /run 2>/dev/null
 echo 0 > /proc/sys/kernel/printk 2>/dev/null
 dmesg -n 1 2>/dev/null
 
+# кириллический шрифт системной консоли (для текстового установщика / консоли)
+if [ -f /usr/share/tilos/consolefont.psf.gz ] && [ -c /dev/tty0 ]; then
+    if [ -c /dev/console ] || [ -c /dev/tty1 ]; then
+        setfont /usr/share/tilos/consolefont.psf.gz 2>/dev/null
+    fi
+fi
+printf '\033%%G' > /dev/tty0 2>/dev/null  # UTF-8 режим терминала
+
 # время: RTC -> системные часы, затем NTP если есть сеть
 [ -x /usr/bin/tilos-timesync ] && /usr/bin/tilos-timesync
 
@@ -35,7 +43,7 @@ fi
 
 # --- выбор режима загрузки через параметры ядра (пункты GRUB-меню) ---
 #   tilos.install=gui     -> графический установщик (framebuffer)
-#   tilos.install=txt     -> текстовый (консольный) мастер установки
+#   tilos.install=txt     -> «рисованный» текстовый установщик (тот же fb-движок, --text)
 #   tilos.recovery        -> консоль восстановления (maintenance shell)
 #   tilos.toram           -> live в RAM: носитель можно извлечь после загрузки
 CMDLINE="$(cat /proc/cmdline 2>/dev/null)"
@@ -52,8 +60,14 @@ case " $CMDLINE " in
         exec /bin/sh
         ;;
     *" tilos.install="*)
-        echo "[tilos] console (text) installer" > /dev/console
-        /bin/sh /usr/bin/tilos-install-tui
+        # текстовый (написанный на fb) установщик: тот же движок, скин «терминал».
+        if [ -x /usr/bin/tilos-installer ]; then
+            echo "[tilos] text (fb) installer" > /dev/console
+            /usr/bin/tilos-installer --text
+        else
+            echo "[tilos] !! tilos-installer missing, falling back to console wizard" > /dev/console
+            /bin/sh /usr/bin/tilos-install-tui
+        fi
         echo "[tilos] installer exited - type 'reboot -f' to reboot, 'poweroff -f' to shut down" > /dev/console
         exec /bin/sh
         ;;

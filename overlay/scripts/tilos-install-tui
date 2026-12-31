@@ -1,9 +1,15 @@
 #!/bin/busybox sh
-# TilOS Gaming Edition - текстовый (консольный) мастер установки.
+# TilOS Gaming Edition - текстовый (консольный) мастер установки (fallback).
 # Интерактивный TTY-вариант: выбор диска -> режим -> подтверждение -> tilos-install.
-# Запускается из GRUB-меню пунктом "Install - Text (Console)" (tilos.install=txt).
-# Так же работает вручную из maintenance shell:  tilos-install-tui
+# Основной текстовый путь - "рисованный" fb-установщик (tilos-installer --text);
+# этот скрипт остаётся запасным, если /usr/bin/tilos-installer отсутствует.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# кириллический шрифт системной консоли (иначе русский текст "протухает")
+if [ -f /usr/share/tilos/consolefont.psf.gz ]; then
+    setfont /usr/share/tilos/consolefont.psf.gz 2>/dev/null
+fi
+printf '\033%%G' 2>/dev/null  # UTF-8 режим терминала
 
 # --- ввод: берём с терминала; если stdin не tty — читаем с /dev/console ---
 input() {
