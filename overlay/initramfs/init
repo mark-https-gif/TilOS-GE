@@ -33,6 +33,46 @@ if [ -e /dev/fb0 ] && [ -x /usr/bin/tilos-splash ]; then
     /usr/bin/tilos-splash /usr/share/tilos/logo.rgb >/dev/null 2>&1
 fi
 
+# --- выбор режима загрузки через параметры ядра (пункты GRUB-меню) ---
+#   tilos.install=gui     -> графический установщик (framebuffer)
+#   tilos.install=txt     -> текстовый (консольный) мастер установки
+#   tilos.recovery        -> консоль восстановления (maintenance shell)
+#   tilos.toram           -> live в RAM: носитель можно извлечь после загрузки
+CMDLINE="$(cat /proc/cmdline 2>/dev/null)"
+case " $CMDLINE " in
+    *" tilos.install=gui "*)
+        if [ -x /usr/bin/tilos-installer ]; then
+            echo "[tilos] graphical installer" > /dev/console
+            /usr/bin/tilos-installer
+        else
+            echo "[tilos] !! tilos-installer missing, falling back to console" > /dev/console
+            /bin/sh /usr/bin/tilos-install-tui
+        fi
+        echo "[tilos] installer exited - type 'reboot -f' to reboot, 'poweroff -f' to shut down" > /dev/console
+        exec /bin/sh
+        ;;
+    *" tilos.install="*)
+        echo "[tilos] console (text) installer" > /dev/console
+        /bin/sh /usr/bin/tilos-install-tui
+        echo "[tilos] installer exited - type 'reboot -f' to reboot, 'poweroff -f' to shut down" > /dev/console
+        exec /bin/sh
+        ;;
+    *" tilos.toram "*)
+        # live в RAM: вся rootfs уже в initramfs (память), носитель не нужен.
+        # Дальше обычное продолжение init (дашборд), просто метка для ядра.
+        echo "[tilos] live in RAM (media can be removed)" > /dev/console
+        ;;
+esac
+
+# recovery: консоль восстановления (до запуска GUI)
+case " $CMDLINE " in
+    *" tilos.recovery "*)
+        echo "[tilos] RECOVERY MODE - maintenance shell (type 'exit' to continue)" > /dev/console
+        /bin/sh
+        echo "[tilos] continue normal boot" > /dev/console
+        ;;
+esac
+
 # демон секретных комбинаций на геймпаде:
 # Home + A, затем 3x Home — отладочная консоль (VT2); повтор — назад к логотипу (VT1)
 if [ -x /usr/bin/tilos-pad-daemon ]; then

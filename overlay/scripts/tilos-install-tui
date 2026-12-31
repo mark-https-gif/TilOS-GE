@@ -1,0 +1,128 @@
+#!/bin/busybox sh
+# TilOS Gaming Edition - текстовый (консольный) мастер установки.
+# Интерактивный TTY-вариант: выбор диска -> режим -> подтверждение -> tilos-install.
+# Запускается из GRUB-меню пунктом "Install - Text (Console)" (tilos.install=txt).
+# Так же работает вручную из maintenance shell:  tilos-install-tui
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# --- ввод: берём с терминала; если stdin не tty — читаем с /dev/console ---
+input() {
+    if [ -t 0 ]; then
+        read -r ANS || { ANS=""; }
+    else
+        read -r ANS < /dev/console || { ANS=""; }
+    fi
+    # чистим CR (Windows-перевод строк в некоторых эмуляторах)
+    ANS="$(printf '%s' "$ANS" | tr -d '\r')"
+}
+
+# --- список ЦЕЛЫХ дисков (>= 3 ГБ), без loop/ram/sr/dm ---
+list_disks() {
+    : > /tmp/tu-disks
+    for d in /sys/class/block/*; do
+        name="${d##*/}"
+        case "$name" in
+            loop*|ram*|zram*|sr*|dm-*|nbd*) continue ;;
+        esac
+        [ -f "$d/partition" ] && continue
+        [ -e "/dev/$name" ] || continue
+        sectors=$(cat "$d/size" 2>/dev/null)
+        [ -n "$sectors" ] || continue
+        mb=$(( sectors / 2048 ))
+        [ "$mb" -ge 3000 ] 2>/dev/null || continue
+        echo "/dev/$name $mb" >> /tmp/tu-disks
+    done
+}
+
+echo "=============================================="
+echo "  TilOS Gaming Edition - текстовый установщик"
+echo "=============================================="
+echo ""
+echo "Внимание: установка меняет таблицу разделов."
+echo "Все данные на выбранном диске могут быть удалены!"
+echo ""
+
+list_disks
+if [ ! -s /tmp/tu-disks ]; then
+    echo "ОШИБКА: подходящие диски (>= 3 ГБ, целые, не loop/ram) не найдены."
+    echo ""
+    echo "Нажмите Enter для выхода..."
+    input
+    exit 1
+fi
+
+echo "Доступные диски:"
+echo "  #  Устройство    Размер"
+i=1
+while read -r dev mb; do
+    gb=$(( mb / 1024 )).$(( (mb % 1024) * 10 / 1024 ))
+    echo "  $i) $dev    ~${gb} ГБ"
+    eval "DISK$i=\"$dev\""
+    i=$(( i + 1 ))
+done < /tmp/tu-disks
+NDISKS=$(( i - 1 ))
+echo ""
+
+echo -n "Выберите номер диска [1-$NDISKS]: "
+input
+NUM="${ANS:-1}"
+case "$NUM" in
+    ''|*[!0-9]*) NUM=1 ;;
+esac
+[ "$NUM" -ge 1 ] 2>/dev/null && [ "$NUM" -le "$NDISKS" ] 2>/dev/null || NUM=1
+eval 'DEV="$DISK'"$NUM"'"'
+echo "Выбран диск: $DEV"
+echo ""
+
+echo "Выберите режим установки:"
+echo "  1) Авто    - стереть весь диск (ESP 256M + TilOS ext4)"
+echo "  2) Вручную - установить на существующий раздел (не форматировать весь диск)"
+echo ""
+echo -n "Режим [1-2, Enter = 1]: "
+input
+MODE_NUM="${ANS:-1}"
+case "$MODE_NUM" in
+    2) MODE="manual" ;;
+    *) MODE="auto" ;;
+esac
+echo ""
+
+if [ "$MODE" = "auto" ]; then
+    echo "!!! ВНИМАНИЕ !!!"
+    echo "Диск $DEV будет ПОЛНОСТЬЮ СТЁРТ (новая таблица разделов GPT)."
+else
+    echo "Режим: manual - выберите РАЗДЕЛ (например /dev/sda2), который будет отформатирован."
+    echo -n "Раздел: "
+    input
+    DEV="${ANS:-$DEV}"
+fi
+echo ""
+
+echo -n "Подтвердите установку на $DEV. Введите YES (иначе выход): "
+input
+[ "$ANS" = "YES" ] || { echo "Отмена."; exit 1; }
+echo ""
+
+echo "=== Запуск установки (логи ниже) ==="
+echo ""
+# часовой пояс и язык по умолчанию (UTC/en); можно передать вручную
+TZ_NAME="${TILOS_TZ:-UTC}"
+LANG_CODE="${TILOS_LANG:-en}"
+tilos-install "$DEV" "$TZ_NAME" "$LANG_CODE" "$MODE"
+RC=$?
+echo ""
+
+if [ "$RC" = "0" ]; then
+    echo "=============================================="
+    echo "  УСТАНОВКА УСПЕШНО ЗАВЕРШЕНА"
+    echo "=============================================="
+    echo "Перезагрузите систему."
+else
+    echo "=============================================="
+    echo "  УСТАНОВКА ЗАВЕРШИЛАСЬ С ОШИБКОЙ (код $RC)."
+    echo "=============================================="
+fi
+echo ""
+echo "Нажмите Enter, чтобы вернуться в консоль..."
+input
+exit "$RC"

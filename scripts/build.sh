@@ -140,10 +140,11 @@ cp "$ROOT/overlay/scripts/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-udhcpc.sh"
 cp "$ROOT/overlay/scripts/tilos-timesync" "$INITDIR/usr/bin/tilos-timesync"
 cp "$ROOT/overlay/scripts/tilos-x11" "$INITDIR/usr/bin/tilos-x11"
 cp "$ROOT/overlay/scripts/tilos-install" "$INITDIR/usr/bin/tilos-install"
+cp "$ROOT/overlay/scripts/tilos-install-tui" "$INITDIR/usr/bin/tilos-install-tui"
 cp "$ROOT/overlay/scripts/tilos-play" "$INITDIR/usr/bin/tilos-play"
 cp "$ROOT/overlay/scripts/tilos-poweroff" "$INITDIR/usr/bin/tilos-poweroff"
 cp "$ROOT/overlay/scripts/tilos-accounts" "$INITDIR/usr/bin/tilos-accounts"
-chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11" "$INITDIR/usr/bin/tilos-install" "$INITDIR/usr/bin/tilos-play" "$INITDIR/usr/bin/tilos-poweroff" "$INITDIR/usr/bin/tilos-accounts"
+chmod +x "$INITDIR/usr/bin/tilos-launch" "$INITDIR/usr/bin/tilos-emu" "$INITDIR/usr/bin/tilos-wifi" "$INITDIR/usr/bin/tilos-udhcpc.sh" "$INITDIR/usr/bin/tilos-timesync" "$INITDIR/usr/bin/tilos-x11" "$INITDIR/usr/bin/tilos-install" "$INITDIR/usr/bin/tilos-install-tui" "$INITDIR/usr/bin/tilos-play" "$INITDIR/usr/bin/tilos-poweroff" "$INITDIR/usr/bin/tilos-accounts"
 mkdir -p "$INITDIR/games" "$INITDIR/apps" "$INITDIR/videos"
 
 cp "$ROOT/overlay/games/"* "$INITDIR/games/"
@@ -381,7 +382,7 @@ mkdir -p "$INITDIR/boot/tilos" "$INITDIR/usr/share/tilos" "$INITDIR/usr/sbin" "$
 cp "$OUT/vmlinuz" "$INITDIR/boot/tilos/vmlinuz"
 cp "$OUT/MOK.cer" "$INITDIR/usr/share/tilos/MOK.cer"
 cp "$OUT/grub-install.signed.efi" "$INITDIR/usr/share/tilos/grub-install.efi"
-for tool in mkfs.ext4 mkfs.vfat parted partprobe efibootmgr; do
+for tool in mkfs.ext4 mkfs.vfat parted partprobe efibootmgr ntfsresize ntfsfix ntfs-3g; do
     bin="$(command -v "$tool" 2>/dev/null || ls /usr/sbin/$tool /sbin/$tool /usr/bin/$tool 2>/dev/null | head -1 || true)"
     if [ -z "$bin" ]; then
         echo "WARN: installer tool $tool not found"
@@ -391,6 +392,7 @@ for tool in mkfs.ext4 mkfs.vfat parted partprobe efibootmgr; do
     copy_deps "$bin" 2>/dev/null || true
     copy_needed "$bin"
 done
+[ -e "$INITDIR/usr/sbin/mount.ntfs" ] || ln -sf ntfs-3g "$INITDIR/usr/sbin/mount.ntfs" 2>/dev/null || true
 [ -f /etc/mke2fs.conf ] && cp /etc/mke2fs.conf "$INITDIR/etc/mke2fs.conf" || true
 # часовые пояса для установщика
 for z in UTC Etc/UTC Europe/Moscow Europe/Berlin Europe/London Asia/Novosibirsk Asia/Vladivostok America/New_York; do
