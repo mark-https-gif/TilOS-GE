@@ -35,10 +35,11 @@ struct target { char dev[32]; char name[32]; long mb; int is_part; };
 static struct target targets[MAX_DEV];
 static int ntargets, sel;
 
-enum { ST_LANG = 0, ST_TZ, ST_LIST, ST_CONFIRM, ST_RUN, ST_OK, ST_ERR };
+enum { ST_LANG = 0, ST_TZ, ST_MODE, ST_LIST, ST_CONFIRM, ST_RUN, ST_OK, ST_ERR };
 static int state = ST_LANG;
 static int lang = 0;             /* 0 = English, 1 = Русский */
 static int tz_sel = 0;
+static int mode_sel = 0;         /* 0 = alongside, 1 = auto (wipe), 2 = manual */
 static int confirm_sel = 0;      /* 0 = Cancel, 1 = Install */
 
 static const char *lang_names[] = { "English", "Русский" };
@@ -209,12 +210,19 @@ static void scan_targets(void)
         if (mb < 3000) continue;
         snprintf(p, sizeof(p), "/dev/%s", de->d_name);
         if (access(p, F_OK) != 0) continue;
-        snprintf(targets[ntargets].dev, sizeof(targets[ntargets].dev), "%s", p);
-        snprintf(targets[ntargets].name, sizeof(targets[ntargets].name), "%s", de->d_name);
-        targets[ntargets].mb = mb;
         snprintf(p, sizeof(p), "/sys/class/block/%s/partition", de->d_name);
-        targets[ntargets].is_part = (access(p, F_OK) == 0);
-        ntargets++;
+        {
+            int is_part = (access(p, F_OK) == 0);
+            /* в режиме авто показываем ТОЛЬКО целые диски */
+            if (mode_sel == 1 && is_part) continue;
+            snprintf(targets[ntargets].dev, sizeof(targets[ntargets].dev), "%s", "/dev/");
+            strncat(targets[ntargets].dev, de->d_name,
+                    sizeof(targets[ntargets].dev) - strlen(targets[ntargets].dev) - 1);
+            snprintf(targets[ntargets].name, sizeof(targets[ntargets].name), "%s", de->d_name);
+            targets[ntargets].mb = mb;
+            targets[ntargets].is_part = is_part;
+            ntargets++;
+        }
     }
     closedir(d);
     if (sel >= ntargets) sel = ntargets ? ntargets - 1 : 0;
@@ -267,7 +275,8 @@ static void start_install(void)
             if (logfd > 2) close(logfd);
         }
         execl("/bin/sh", "sh", "/usr/bin/tilos-install", targets[sel].dev,
-              tz_zones[tz_sel], lang ? "ru" : "en", (char *)NULL);
+              tz_zones[tz_sel], lang ? "ru" : "en",
+              mode_sel == 2 ? "manual" : "auto", (char *)NULL);
         _exit(127);
     }
     state = ST_RUN;
@@ -321,13 +330,56 @@ static void draw(void)
         }
         text_c(W / 2, H - 26 * S, T("UP/DOWN - select   A - next   B - back",
                                     "ВВЕРХ/ВНИЗ - выбор   A - далее   B - назад"), C_MUTED);
+    } else if (state == ST_MODE) {
+        static const char *mode_labs[3];
+        mode_labs[0] = T("Alongside Windows (5-8 GB partition)", "Рядом с Windows (раздел 5-8 ГБ)");
+        mode_labs[1] = T("Auto: wipe whole disk", "Авто: стереть весь диск");
+        mode_labs[2] = T("Manual: custom partitioning", "Вручную: ручная разметка");
+        text_c(W / 2, 80 * S, T("Choose install mode", "Выберите режим установки"), C_FG);
+        y = 130 * S;
+        for (i = 0; i < 3; i++) {
+            int is = (i == mode_sel);
+            if (is) {
+                rect(60 * S, y - 2 * S, W - 120 * S, 24 * S, 0x001c2a1c);
+                frame(60 * S, y - 2 * S, W - 120 * S, 24 * S, 2, C_GREEN);
+            }
+            text_c(W / 2, y, mode_labs[i], is ? C_GREEN : C_FG);
+            y += 32 * S;
+        }
+        text_c(W / 2, 230 * S, T("Alongside keeps Windows, creates partition for TilOS.",
+                                 "Рядом с Windows: Windows сохраняется, создаётся раздел для TilOS."), C_MUTED);
+        text_c(W / 2, 254 * S, T("Auto erases selected disk completely.",
+                                 "Авто: стирает выбранный диск полностью."), C_MUTED);
+        text_c(W / 2, 278 * S, T("Manual lets you partition first via parted.",
+                                 "Вручную: сначала разметка через parted."), C_MUTED);
+        text_c(W / 2, H - 52 * S, T("UP/DOWN - select   A - next   B - back",
+                                    "ВВЕРХ/ВНИЗ - выбор   A - далее   B - назад"), C_MUTED);
+        {
+            char info[120];
+            snprintf(info, sizeof(info), "%s: %s   %s: %s",
+                     T("Language", "Язык"), lang_names[lang],
+                     T("Timezone", "Часовой пояс"), tz_zones[tz_sel]);
+            text_c(W / 2, H - 26 * S, info, C_MUTED);
+        }
     } else if (state == ST_LIST) {
-        text(24 * S, 62 * S, T("Select target disk/partition (>= 3 GB):",
-                               "Выберите диск/раздел для установки (>= 3 ГБ):"), C_FG);
-        text(24 * S, 84 * S, T("Existing partition: format ext4 TILOSROOT, keep ESP/Linux.",
-                               "Существующий раздел: формат ext4 TILOSROOT, ESP/Linux сохраняются."), C_MUTED);
-        text(24 * S, 102 * S, T("Whole disk: ERASES it, creates ESP 256M + TILOS ext4.",
-                                "Целый диск: СТИРАЕТ его, создаёт ESP 256M + TILOS ext4."), C_MUTED);
+        if (mode_sel == 1) {
+            text(24 * S, 62 * S, T("Auto mode - select disk to ERASE (>= 3 GB):",
+                                   "Авто - выберите диск для СТИРАНИЯ (>= 3 ГБ):"), C_FG);
+            text(24 * S, 84 * S, T("Whole disk: ERASES it, creates ESP 256M + TILOS ext4.",
+                                   "Целый диск: СТИРАЕТ его, создаёт ESP 256M + TILOS ext4."), C_MUTED);
+        } else if (mode_sel == 2) {
+            text(24 * S, 62 * S, T("Manual - select target partition/disk (>= 3 GB):",
+                                   "Вручную - выберите раздел/диск для установки (>= 3 ГБ):"), C_FG);
+            text(24 * S, 84 * S, T("Partition: formats ext4 TILOSROOT, keeps ESP/Linux.",
+                                   "Раздел: формат ext4 TILOSROOT, ESP/Linux сохраняются."), C_MUTED);
+            text(24 * S, 102 * S, T("Whole disk: creates ESP 256M + TILOS ext4 (erases it).",
+                                    "Целый диск: ESP 256M + TILOS ext4 (стирает его)."), C_MUTED);
+        } else {
+            text(24 * S, 62 * S, T("Alongside - select Windows disk (>= 3 GB):",
+                                   "Рядом с Windows - выберите диск (>= 3 ГБ):"), C_FG);
+            text(24 * S, 84 * S, T("Shrinks NTFS, creates 5-8 GB partition for TilOS, keeps Windows.",
+                                   "Сожмёт NTFS, создаст раздел 5-8 ГБ для TilOS, Windows сохранится."), C_MUTED);
+        }
         y = 140 * S;
         if (ntargets == 0) {
             text(24 * S, y, T("No suitable block devices found.", "Подходящие диски не найдены."), C_RED);
@@ -362,12 +414,22 @@ static void draw(void)
         snprintf(l1, sizeof(l1), "%s: %s (%ld MB) - %s",
                  T("Target", "Цель"), targets[sel].dev, targets[sel].mb,
                  targets[sel].is_part ? T("existing partition", "существующий раздел") : T("WHOLE DISK", "ЦЕЛЫЙ ДИСК"));
-        snprintf(l2, sizeof(l2), "%s",
-                 targets[sel].is_part
-                     ? T("Will FORMAT it ext4 (TILOSROOT) and add GRUB/UEFI entry.",
-                         "Будет ФОРМАТИРОВАН в ext4 (TILOSROOT), добавлен GRUB/UEFI пункт.")
-                     : T("Will ERASE the whole disk, create ESP + TILOS ext4.",
+        if (mode_sel == 1) {
+            snprintf(l2, sizeof(l2), "%s",
+                     T("Will ERASE the whole disk, create ESP + TILOS ext4.",
                          "Весь диск будет СТЁРТ, созданы ESP + TILOS ext4."));
+        } else if (mode_sel == 2) {
+            snprintf(l2, sizeof(l2), "%s",
+                     targets[sel].is_part
+                         ? T("Will FORMAT it ext4 (TILOSROOT) and add GRUB/UEFI entry.",
+                             "Будет ФОРМАТИРОВАН в ext4 (TILOSROOT), добавлен GRUB/UEFI пункт.")
+                         : T("Will ERASE the whole disk, create ESP + TILOS ext4.",
+                             "Весь диск будет СТЁРТ, созданы ESP + TILOS ext4."));
+        } else {
+            snprintf(l2, sizeof(l2), "%s",
+                     T("Will shrink Windows NTFS, create 5-8 GB partition, install alongside.",
+                         "Будет сжат Windows NTFS, создан раздел 5-8 ГБ, установка рядом."));
+        }
         text_c(W / 2, 140 * S, l1, C_FG);
         text_c(W / 2, 166 * S, l2, C_FG);
         {
@@ -479,6 +541,11 @@ int main(void)
             if (act == ACT_BACK || act == ACT_EXIT) { state = ST_LANG; draw(); }
             else if (act == ACT_UP) { tz_sel = (tz_sel + NTZ - 1) % NTZ; draw(); }
             else if (act == ACT_DOWN) { tz_sel = (tz_sel + 1) % NTZ; draw(); }
+            else if (act == ACT_OK) { state = ST_MODE; draw(); }
+        } else if (state == ST_MODE) {
+            if (act == ACT_BACK || act == ACT_EXIT) { state = ST_TZ; draw(); }
+            else if (act == ACT_UP) { mode_sel = (mode_sel + 2) % 3; draw(); }
+            else if (act == ACT_DOWN) { mode_sel = (mode_sel + 1) % 3; draw(); }
             else if (act == ACT_OK) { state = ST_LIST; scan_targets(); draw(); }
         } else if (state == ST_LIST) {
             if (act == ACT_BACK || act == ACT_EXIT) { state = ST_TZ; draw(); }

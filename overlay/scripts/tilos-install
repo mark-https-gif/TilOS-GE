@@ -1,8 +1,10 @@
 #!/bin/busybox sh
 # TilOS Gaming Edition - установщик на ext4-раздел (метка TILOSROOT).
-# Использование: tilos-install <block-device>
-#   - если передан раздел: форматируется он, ESP ищется на том же диске;
-#   - если передан весь диск: создаётся GPT (ESP 256M + TILOS ext4), всё стирается.
+# Использование: tilos-install <block-device> [tz] [lang] [mode]
+#   mode = auto      - (по умолчанию) весь диск: GPT (ESP 256M + TILOS ext4), всё стирается;
+#          alongside - найти Windows/NTFS, сжать, создать раздел в освободившемся месте, поставить рядом;
+#          manual    - раздел уже размечен пользователем вручную: форматнуть ext4, ESP ищется на диске.
+#   если передан раздел (не весь диск) и mode != auto: форматируется он, ESP ищется на том же диске.
 set -e
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -16,8 +18,9 @@ umount /mnt/tilos-root 2>/dev/null || true
 DEV="$1"
 TZ_NAME="${2:-UTC}"
 LANG_CODE="${3:-en}"
+MODE="${4:-auto}"
 [ -b "$DEV" ] || { echo "ERROR: $DEV is not a block device"; exit 1; }
-echo "Target: $DEV | timezone: $TZ_NAME | language: $LANG_CODE"
+echo "Target: $DEV | timezone: $TZ_NAME | language: $LANG_CODE | mode: $MODE"
 
 NODE="${DEV##*/}"
 SYS="/sys/class/block/$NODE"
@@ -101,6 +104,12 @@ else
 fi
 
 echo "Target: $DEV (disk=$DISK, partition_mode=$IS_PART)"
+
+if [ "$MODE" = "alongside" -o "$MODE" = "along" ]; then
+    echo "ERROR: Alongside mode is not implemented yet in this build."
+    echo "Use mode 'auto' (wipe) or 'manual' (custom partition) for now."
+    exit 2
+fi
 
 if [ "$IS_PART" = "0" ]; then
     echo "WARNING: whole disk will be erased: $DISK"
