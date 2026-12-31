@@ -59,6 +59,8 @@ jobs:
             _work/out/vmlinuz
             _work/out/initrd.img
             _work/out/MOK.cer
+            _work/out/SHA256SUMS
+            _work/out/MD5SUMS
 
       - name: Upload kernel panic patch sources
         uses: actions/upload-artifact@v4

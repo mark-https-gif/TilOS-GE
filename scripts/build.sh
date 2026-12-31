@@ -412,6 +412,18 @@ open(sys.argv[2], "wb").write(raw)
 print("logo.rgb:", len(raw), "bytes")
 PY
 
+# --- контрольные суммы rootfs для установщика ---
+# Статичные каталоги (не меняющиеся при live-старте). etc/var пропускаем:
+# /etc/tilos.conf и логи могут перезаписываться во время работы.
+# Файл кладётся в /usr/share/tilos/ROOTFS.SHA256SUMS внутри initrd;
+# tilos-install сверяет его перед копированием системы на диск.
+if [ -d "$INITDIR/bin" ]; then
+    ( cd "$INITDIR" && find ./bin ./usr ./lib ./lib64 ./init ./boot/tilos ./apps ./games ./videos \
+        -type f -print0 2>/dev/null | xargs -0 sha256sum ) > "$WORK/rootfs.SHA256SUMS"
+    mv "$WORK/rootfs.SHA256SUMS" "$INITDIR/usr/share/tilos/ROOTFS.SHA256SUMS"
+    echo "rootfs checksums: $(wc -l < "$INITDIR/usr/share/tilos/ROOTFS.SHA256SUMS") files"
+fi
+
 (cd "$INITDIR" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "$OUT/initrd.img")
 
 # ---------------------------------------------------------------- GRUB EFI (memdisk, small)
@@ -523,6 +535,28 @@ else
     xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -R -J -V "TILOS_GE" \
         -e efi.img -no-emul-boot -o "$OUT/TilOS-GE.iso" "$ISODIR" >/dev/null
 fi
+
+echo "== CHECKSUMS =="
+# Контрольные суммы всех файлов $OUT (без ручного списка) + тут же самопроверка.
+cd "$OUT"
+shopt -s nullglob
+SUM_FILES=()
+for f in *; do
+    case "$f" in
+        SHA256SUMS|MD5SUMS) : ;;
+        *) [ -f "$f" ] && SUM_FILES+=( "$f" ) ;;
+    esac
+done
+if [ ${#SUM_FILES[@]} -eq 0 ]; then
+    echo "WARN: no files to checksum in $OUT"
+else
+    sha256sum "${SUM_FILES[@]}" > SHA256SUMS
+    md5sum    "${SUM_FILES[@]}" > MD5SUMS
+    echo "SHA256SUMS:"; cat SHA256SUMS
+    echo "MD5SUMS:";   cat MD5SUMS
+    echo "verify:"; sha256sum -c SHA256SUMS
+fi
+cd - >/dev/null
 
 echo "== DONE =="
 ls -l "$OUT"
