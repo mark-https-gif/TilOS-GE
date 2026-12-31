@@ -844,168 +844,180 @@ static void draw(void)
 }
 
 /* ----------------------------------------------------- текстовый скин */
-/* «Текстовый» вариант на fb-движке в фирменном стиле TilOS:
- * тёмный фон, шапка с красной точкой TILOS и фиолетовой линией,
- * подсветка выбранного пункта, нижняя панель со статусом, процентом
- * и цветной шкалой-блоками. */
+/* «Текстовый» установщик на fb-движке в стиле консольных диалогов
+ * (ncurses / archinstall): окно с рамкой и заголовком в верхней линии,
+ * список с подсветкой выбранной строки, кнопки и нижняя панель подсказок.
+ * Оформление — в палитре TilOS; кириллица рисуется fb-шрифтом. */
 
-static void tl_head(const char *step)
+static void tl_chrome(const char *title, const char *hint)
 {
-    rect(0, 0, W, 56 * S, 0x000a0e16);
-    rect(16 * S, 20 * S, 12 * S, 12 * S, C_RED);
-    text(38 * S, 18 * S, "TILOS", C_FG);
-    text(38 * S + text_w("TILOS") + 12 * S, 18 * S,
-         T("GAMING EDITION SETUP", "УСТАНОВКА GAMING EDITION"), C_MUTED);
-    text(W - 16 * S - text_w(step), 18 * S, step, C_GREEN);
-    rect(0, 56 * S, W, 2, 0x008b5cf6);
-    rect(0, 59 * S, W, 1, 0x00203040);
+    int x0 = 120 * S, x1 = W - 120 * S, y0 = 120 * S, y1 = H - 120 * S;
+    rect(0, 0, W, H, 0x00060a10);
+    /* логотип */
+    rect(24 * S, 26 * S, 14 * S, 14 * S, C_RED);
+    text(44 * S, 24 * S, "TILOS", C_FG);
+    text(44 * S + text_w("TILOS") + 10 * S, 24 * S, "GAMING EDITION", C_MUTED);
+    text(W - 24 * S - text_w("TITEL"), 24 * S, "TITEL", C_GREEN);
+    /* окно */
+    rect(x0, y0, x1 - x0, y1 - y0, 0x000c1118);
+    frame(x0, y0, x1 - x0, y1 - y0, 2, 0x008b5cf6);
+    frame(x0 + 5, y0 + 5, x1 - x0 - 10, y1 - y0 - 10, 1, 0x003a3f52);
+    if (title) {
+        int tw = text_w(title);
+        int tx = x0 + 40 * S;
+        rect(tx - 10 * S, y0 - 9 * S, tw + 20 * S, 20 * S, 0x00060a10);
+        text(tx, y0 - 8 * S, title, C_RED);
+    }
+    /* нижняя панель подсказок */
+    rect(0, H - 42 * S, W, 42 * S, 0x001a1630);
+    rect(0, H - 44 * S, W, 2, 0x008b5cf6);
+    if (hint)
+        text(20 * S, H - 30 * S, hint, C_FG);
 }
 
-static void tl_item(int y, const char *label, int sel)
+static void tl_row(int y, const char *label, int sel)
 {
     if (sel) {
-        rect(44 * S, y - 4 * S, W - 88 * S, 26 * S, 0x00161a24);
-        rect(44 * S, y - 4 * S, 4 * S, 26 * S, C_GREEN);
-        text(58 * S, y, ">", C_GREEN);
+        rect(140 * S, y - 4 * S, W - 280 * S, 24 * S, C_RED);
+        text(168 * S, y, label, 0x00ffffff);
     } else {
-        text(58 * S, y, " ", C_MUTED);
+        text(168 * S, y, label, C_FG);
     }
-    text(84 * S, y, label, sel ? C_GREEN : C_FG);
 }
 
-static void tl_status(const char *line, int pct)
+static void tl_btn(int cx, int y, const char *label, int active)
 {
-    int i;
-    int y0 = H - 148 * S;
-    rect(0, y0, W, 148 * S, 0x000a0e16);
-    rect(0, y0, W, 2, 0x008b5cf6);
-    text(24 * S, y0 + 16 * S, line, C_FG);
+    int tw = text_w(label);
+    int x = cx - tw / 2;
+    if (active) {
+        rect(x - 18 * S, y - 4 * S, tw + 36 * S, 24 * S, 0x001c2a1c);
+        frame(x - 18 * S, y - 4 * S, tw + 36 * S, 24 * S, 2, C_GREEN);
+        text(x, y, label, C_GREEN);
+    } else {
+        text(x, y, label, C_FG);
+    }
+}
+
+static void tl_bar(int x0, int y0, int x1, int y1, int pct)
+{
+    int i, inner, nseg, segw, done;
     if (pct < 0)
-        return;
+        pct = 0;
     if (pct > 100)
         pct = 100;
-    {
-        char b[16];
-        snprintf(b, sizeof(b), "%d%%", pct);
-        text(W - 24 * S - text_w(b), y0 + 16 * S, b, C_GREEN);
-    }
-    {
-        int bx0 = 24 * S, bx1 = W - 24 * S;
-        int by0 = y0 + 62 * S, by1 = y0 + 98 * S;
-        int inner;
-        frame(bx0, by0, bx1 - bx0, by1 - by0, 2, 0x003a3f52);
-        inner = bx1 - bx0 - 8 * S;
-        {
-            int nseg = inner / (10 * S);
-            if (nseg < 1)
-                nseg = 1;
-            int segw = inner / nseg;
-            int done = (nseg * pct) / 100;
-            for (i = 0; i < nseg; i++) {
-                if (i >= done)
-                    break;
-                {
-                    /* цветная шкала: бирюзовый -> зелёный -> жёлтый */
-                    int n1 = (nseg > 1) ? nseg - 1 : 1;
-                    int r = 0x40 + (0xbf * i) / n1;
-                    int g = 0xff - (0x17 * i) / n1;
-                    int b = 0xe0 - (0xa0 * i) / n1;
-                    unsigned int col = ((unsigned int)r << 16) | ((unsigned int)g << 8) | (unsigned int)b;
-                    rect(bx0 + 4 * S + i * segw, by0 + 4 * S, segw - 2, by1 - by0 - 8 * S, col);
-                }
-            }
-        }
+    frame(x0, y0, x1 - x0, y1 - y0, 2, 0x003a3f52);
+    rect(x0 + 4 * S, y0 + 4 * S, (x1 - x0) - 8 * S, (y1 - y0) - 8 * S, 0x00101420);
+    inner = (x1 - x0) - 12 * S;
+    nseg = inner / (10 * S);
+    if (nseg < 1)
+        nseg = 1;
+    segw = inner / nseg;
+    done = (nseg * pct) / 100;
+    for (i = 0; i < done; i++) {
+        int n1 = (nseg > 1) ? nseg - 1 : 1;
+        int r = 0x40 + (0xbf * i) / n1;
+        int g = 0xff - (0x17 * i) / n1;
+        int b = 0xe0 - (0xa0 * i) / n1;
+        unsigned int col = ((unsigned int)r << 16) | ((unsigned int)g << 8) | (unsigned int)b;
+        rect(x0 + 6 * S + i * segw, y0 + 6 * S, segw - 2, (y1 - y0) - 12 * S, col);
     }
 }
 
 static void draw_text(void)
 {
     int i, y;
-    rect(0, 0, W, H, 0x00080c14);
 
     if (state == ST_LANG) {
-        tl_head("1/9");
-        text_c(W / 2, 116 * S, T("Welcome to Setup", "Добро пожаловать в программу установки"), C_FG);
-        text_c(W / 2, 172 * S, T("Choose the language:", "Выберите язык установки:"), C_FG);
-        tl_item(240 * S, "English", lang == 0);
-        tl_item(276 * S, "Русский", lang == 1);
-        tl_status(T("ENTER - continue      ESC - exit", "ENTER - продолжить      ESC - выход"), -1);
+        tl_chrome(T("[1/9] Language", "[1/9] Язык"),
+                  T("UP/DOWN - select   ENTER - next   ESC - exit",
+                    "ВВЕРХ/ВНИЗ - выбор   ENTER - далее   ESC - выход"));
+        text(160 * S, 168 * S, T("Choose the language:", "Выберите язык установки:"), C_FG);
+        tl_row(222 * S, "English", lang == 0);
+        tl_row(252 * S, "Русский", lang == 1);
+        tl_btn(W / 2, H - 190 * S, T("< Next >", "< Далее >"), 0);
     } else if (state == ST_TZ) {
-        tl_head("2/9");
-        text_c(W / 2, 96 * S, T("Choose timezone", "Выберите часовой пояс"), C_FG);
-        y = 160 * S;
+        tl_chrome(T("[2/9] Timezone", "[2/9] Часовой пояс"),
+                  T("UP/DOWN - select   ENTER - next   ESC - back",
+                    "ВВЕРХ/ВНИЗ - выбор   ENTER - далее   ESC - назад"));
+        text(160 * S, 160 * S, T("Choose timezone:", "Выберите часовой пояс:"), C_FG);
+        y = 200 * S;
         for (i = 0; i < NTZ; i++) {
-            tl_item(y, tz_labels[i], i == tz_sel);
-            y += 34 * S;
+            tl_row(y, tz_labels[i], i == tz_sel);
+            y += 28 * S;
         }
-        tl_status(T("ENTER - continue      ESC - back", "ENTER - далее      ESC - назад"), -1);
+        tl_btn(W / 2, H - 190 * S, T("< Next >", "< Далее >"), 0);
     } else if (state == ST_NET) {
         int nitems = (net_job != 0) ? 4 : 3;
-        tl_head("3/9");
-        text_c(W / 2, 92 * S, T("Network setup", "Настройка сети"), C_FG);
-        y = 148 * S;
-        tl_item(y, T("Auto - Ethernet (DHCP)", "Авто - Ethernet (DHCP)"), net_sel == 0); y += 30 * S;
-        tl_item(y, T("Wi-Fi - connect", "Wi-Fi - подключить"), net_sel == 1); y += 30 * S;
-        tl_item(y, T("No network - skip", "Без сети - пропустить"), net_sel == 2); y += 30 * S;
+        tl_chrome(T("[3/9] Network", "[3/9] Сеть"),
+                  T("UP/DOWN - select   ENTER - start/skip   ESC - back",
+                    "ВВЕРХ/ВНИЗ - выбор   ENTER - начать/далее   ESC - назад"));
+        text(160 * S, 160 * S, T("Network setup:", "Настройка сети:"), C_FG);
+        y = 196 * S;
+        tl_row(y, T("Auto - Ethernet (DHCP)", "Авто - Ethernet (DHCP)"), net_sel == 0); y += 28 * S;
+        tl_row(y, T("Wi-Fi - connect", "Wi-Fi - подключить"), net_sel == 1); y += 28 * S;
+        tl_row(y, T("No network - skip", "Без сети - пропустить"), net_sel == 2); y += 28 * S;
         if (nitems == 4)
-            tl_item(y, net_job == 1 ? T("... running ...", "... идёт ...")
-                                    : T("Continue ->", "Далее ->"), net_sel == 3);
+            tl_row(y, net_job == 1 ? T("... running ...", "... идёт ...")
+                                   : T("Continue ->", "Далее ->"), net_sel == 3);
         y += 40 * S;
         if (nnet_lines > 0) {
-            int maxd = nnet_lines > 8 ? 8 : nnet_lines;
+            int maxd = nnet_lines > 7 ? 7 : nnet_lines;
             for (i = 0; i < maxd; i++) {
-                text(84 * S, y, net_lines[i], C_MUTED);
+                text(168 * S, y, net_lines[i], C_MUTED);
                 y += 20 * S;
             }
         }
-        tl_status(T("ENTER - select      ESC - back", "ENTER - выбрать      ESC - назад"), -1);
     } else if (state == ST_UPDATE) {
         int nitems = (upd_job != 0) ? 3 : 2;
-        tl_head("4/9");
-        text_c(W / 2, 92 * S, T("Updates", "Обновления"), C_FG);
-        y = 148 * S;
-        tl_item(y, T("Check for updates", "Проверить обновления"), upd_sel == 0); y += 30 * S;
-        tl_item(y, T("Skip updates", "Пропустить обновления"), upd_sel == 1); y += 30 * S;
+        tl_chrome(T("[4/9] Updates", "[4/9] Обновления"),
+                  T("UP/DOWN - select   ENTER - check/skip   ESC - back",
+                    "ВВЕРХ/ВНИЗ - выбор   ENTER - проверить/далее   ESC - назад"));
+        text(160 * S, 160 * S, T("Updates:", "Обновления:"), C_FG);
+        y = 196 * S;
+        tl_row(y, T("Check for updates", "Проверить обновления"), upd_sel == 0); y += 28 * S;
+        tl_row(y, T("Skip updates", "Пропустить обновления"), upd_sel == 1); y += 28 * S;
         if (nitems == 3)
-            tl_item(y, upd_job == 1 ? T("... checking ...", "... проверка ...")
-                                    : T("Continue ->", "Далее ->"), upd_sel == 2);
+            tl_row(y, upd_job == 1 ? T("... checking ...", "... проверка ...")
+                                   : T("Continue ->", "Далее ->"), upd_sel == 2);
         y += 40 * S;
         if (nupd_lines > 0) {
-            int maxd = nupd_lines > 8 ? 8 : nupd_lines;
+            int maxd = nupd_lines > 7 ? 7 : nupd_lines;
             for (i = 0; i < maxd; i++) {
-                text(84 * S, y, upd_lines[i], C_MUTED);
+                text(168 * S, y, upd_lines[i], C_MUTED);
                 y += 20 * S;
             }
         } else {
-            text_c(W / 2, y, T("Connectivity check + status only (no package manager yet).",
+            text(168 * S, y, T("Connectivity check + status only (no package manager yet).",
                                "Только проверка связи и статус (менеджера пакетов ещё нет)."), C_MUTED);
         }
-        tl_status(T("ENTER - select      ESC - back", "ENTER - выбрать      ESC - назад"), -1);
     } else if (state == ST_MODE) {
-        tl_head("5/9");
-        text_c(W / 2, 92 * S, T("Choose install mode", "Выберите режим установки"), C_FG);
-        y = 148 * S;
-        tl_item(y, T("Alongside Windows (5-8 GB partition)", "Рядом с Windows (раздел 5-8 ГБ)"), mode_sel == 0); y += 32 * S;
-        tl_item(y, T("Auto: wipe whole disk", "Авто: стереть весь диск"), mode_sel == 1); y += 32 * S;
-        tl_item(y, T("Manual: custom partitioning", "Вручную: ручная разметка"), mode_sel == 2); y += 42 * S;
-        text(84 * S, y, T("Alongside: Windows stays, partition for TilOS created.",
-                          "Рядом: Windows сохранится, создастся раздел для TilOS."), C_MUTED); y += 22 * S;
-        text(84 * S, y, T("Auto: whole disk erased.", "Авто: весь диск стирается."), C_MUTED); y += 22 * S;
-        text(84 * S, y, T("Manual: partition first via parted, then pick a partition.",
-                          "Вручную: сначала parted, затем выбрать раздел."), C_MUTED);
-        tl_status(T("ENTER - select      ESC - back", "ENTER - выбрать      ESC - назад"), -1);
+        tl_chrome(T("[5/9] Install mode", "[5/9] Режим установки"),
+                  T("UP/DOWN - select   ENTER - next   ESC - back",
+                    "ВВЕРХ/ВНИЗ - выбор   ENTER - далее   ESC - назад"));
+        text(160 * S, 160 * S, T("Choose install mode:", "Выберите режим установки:"), C_FG);
+        y = 196 * S;
+        tl_row(y, T("Alongside Windows (5-8 GB partition)", "Рядом с Windows (раздел 5-8 ГБ)"), mode_sel == 0); y += 28 * S;
+        tl_row(y, T("Auto: wipe whole disk", "Авто: стереть весь диск"), mode_sel == 1); y += 28 * S;
+        tl_row(y, T("Manual: custom partitioning", "Вручную: ручная разметка"), mode_sel == 2); y += 40 * S;
+        text(168 * S, y, T("Alongside: Windows stays, partition for TilOS created.",
+                           "Рядом: Windows сохранится, создастся раздел для TilOS."), C_MUTED); y += 20 * S;
+        text(168 * S, y, T("Auto: whole disk erased.", "Авто: весь диск стирается."), C_MUTED); y += 20 * S;
+        text(168 * S, y, T("Manual: partition first via parted, then pick a partition.",
+                           "Вручную: сначала parted, затем выбрать раздел."), C_MUTED);
+        tl_btn(W / 2, H - 190 * S, T("< Next >", "< Далее >"), 0);
     } else if (state == ST_LIST) {
-        tl_head("6/9");
-        text_c(W / 2, 88 * S, T("Select target disk", "Выберите диск"), C_FG);
-        y = 126 * S;
+        tl_chrome(T("[6/9] Target disk", "[6/9] Выбор диска"),
+                  T("UP/DOWN - select   ENTER - next   ESC - back",
+                    "ВВЕРХ/ВНИЗ - выбор   ENTER - далее   ESC - назад"));
+        y = 160 * S;
         if (mode_sel == 1)
-            text_c(W / 2, y, T("Auto mode - disk to ERASE (>= 3 GB)", "Авто - диск для СТИРАНИЯ (>= 3 ГБ)"), C_RED), y += 24 * S;
+            text(160 * S, y, T("Auto mode - disk to ERASE (>= 3 GB):", "Авто - диск для СТИРАНИЯ (>= 3 ГБ):"), C_RED), y += 26 * S;
         else if (mode_sel == 2)
-            text_c(W / 2, y, T("Manual - partition/disk (>= 3 GB)", "Вручную - раздел/диск (>= 3 ГБ)"), C_FG), y += 24 * S;
+            text(160 * S, y, T("Manual - partition/disk (>= 3 GB):", "Вручную - раздел/диск (>= 3 ГБ):"), C_FG), y += 26 * S;
         else
-            text_c(W / 2, y, T("Alongside - Windows disk (>= 3 GB)", "Рядом - диск Windows (>= 3 ГБ)"), C_FG), y += 24 * S;
+            text(160 * S, y, T("Alongside - Windows disk (>= 3 GB):", "Рядом - диск Windows (>= 3 ГБ):"), C_FG), y += 26 * S;
         if (ntargets == 0)
-            text_c(W / 2, y, T("No suitable block devices found.", "Подходящие диски не найдены."), C_RED), y += 24 * S;
+            text(160 * S, y, T("No suitable block devices found.", "Подходящие диски не найдены."), C_RED), y += 26 * S;
         for (i = 0; i < ntargets && i < 12; i++) {
             char line[110];
             snprintf(line, sizeof(line), "%-12s %6ld MB  %s",
@@ -1013,18 +1025,19 @@ static void draw_text(void)
                      targets[i].is_part
                          ? T("partition", "раздел")
                          : T("WHOLE DISK (erase!)", "ЦЕЛЫЙ ДИСК (стереть!)"));
-            tl_item(y, line, i == sel);
+            tl_row(y, line, i == sel);
             y += 26 * S;
         }
-        tl_status(T("ENTER - select      ESC - back", "ENTER - выбрать      ESC - назад"), -1);
+        tl_btn(W / 2, H - 190 * S, T("< Next >", "< Далее >"), 0);
     } else if (state == ST_CONFIRM) {
         char l1[140], l2[140], l3[140];
-        tl_head("7/9");
-        text_c(W / 2, 92 * S, T("Confirm installation", "Подтверждение установки"), C_FG);
+        tl_chrome(T("[7/9] Confirm", "[7/9] Подтверждение"),
+                  T("LEFT/RIGHT - select button   ENTER - confirm   ESC - back",
+                    "ВЛЕВО/ВПРАВО - выбор кнопки   ENTER - подтвердить   ESC - назад"));
         snprintf(l1, sizeof(l1), "%s: %s (%ld MB) - %s",
                  T("Target", "Цель"), targets[sel].dev, targets[sel].mb,
                  targets[sel].is_part ? T("existing partition", "существующий раздел") : T("WHOLE DISK", "ЦЕЛЫЙ ДИСК"));
-        text_c(W / 2, 136 * S, l1, C_FG);
+        text(160 * S, 170 * S, l1, C_FG);
         if (mode_sel == 1)
             snprintf(l2, sizeof(l2), "%s",
                      T("Will ERASE the whole disk, create ESP + TILOS ext4.",
@@ -1040,79 +1053,69 @@ static void draw_text(void)
             snprintf(l2, sizeof(l2), "%s",
                      T("Will shrink Windows NTFS, create 5-8 GB partition, install alongside.",
                          "Будет сжат Windows NTFS, создан раздел 5-8 ГБ, установка рядом."));
-        text_c(W / 2, 162 * S, l2, C_FG);
+        text(160 * S, 198 * S, l2, C_FG);
         snprintf(l3, sizeof(l3), "%s: %s   %s: %s",
                  T("Timezone", "Часовой пояс"), tz_zones[tz_sel],
                  T("Language", "Язык"), lang_names[lang]);
-        text_c(W / 2, 190 * S, l3, C_MUTED);
-        text_c(W / 2, 230 * S, T("ALL DATA ON TARGET WILL BE LOST!",
+        text(160 * S, 226 * S, l3, C_MUTED);
+        text(160 * S, 266 * S, T("ALL DATA ON TARGET WILL BE LOST!",
                                  "ВСЕ ДАННЫЕ НА ЦЕЛИ БУДУТ ПОТЕРЯНЫ!"), C_RED);
         {
-            const char *b0 = T("[ CANCEL ]", "[ ОТМЕНА ]");
-            const char *b1 = T("[ INSTALL ]", "[ УСТАНОВИТЬ ]");
-            int w0 = text_w(b0), w1 = text_w(b1), gap = 60 * S;
-            int x = (W - (w0 + w1 + gap)) / 2;
-            int by = 286 * S;
-            if (confirm_sel == 0) {
-                rect(x - 10, by - 6, w0 + 20, 30 * S, 0x001c2028);
-                frame(x - 10, by - 6, w0 + 20, 30 * S, 2, C_RED);
-            }
-            if (confirm_sel == 1) {
-                rect(x + w0 + gap - 10, by - 6, w1 + 20, 30 * S, 0x001c2028);
-                frame(x + w0 + gap - 10, by - 6, w1 + 20, 30 * S, 2, C_GREEN);
-            }
-            text(x, by, b0, confirm_sel == 0 ? C_RED : C_MUTED);
-            text(x + w0 + gap, by, b1, confirm_sel == 1 ? C_GREEN : C_MUTED);
+            int by = H - 190 * S;
+            tl_btn(W / 2 - 170 * S, by, T("< Cancel >", "< Отмена >"), confirm_sel == 0);
+            tl_btn(W / 2 + 170 * S, by, T("< Install >", "< Установить >"), confirm_sel == 1);
         }
-        tl_status(T("LEFT/RIGHT - select   ENTER - confirm   ESC - back",
-                    "ВЛЕВО/ВПРАВО - выбор   ENTER - подтвердить   ESC - назад"), -1);
     } else if (state == ST_RUN) {
         char h[160];
-        tl_head("8/9");
-        text_c(W / 2, 104 * S, T("Please wait while Setup installs TilOS...",
-                                 "Подождите, пока программа установки выполняет установку TilOS..."), C_FG);
+        tl_chrome(T("[8/9] Installing", "[8/9] Установка"),
+                  T("Installing TilOS - do not power off", "Установка TilOS - не выключайте питание"));
+        text(W / 2 - text_w(T("Please wait while Setup installs TilOS...",
+                              "Подождите, пока программа установки выполняет установку TilOS...")) / 2,
+             160 * S, T("Please wait while Setup installs TilOS...",
+                        "Подождите, пока программа установки выполняет установку TilOS..."), C_FG);
         snprintf(h, sizeof(h), "%s: %s   %s: %s",
                  T("Target", "Цель"), targets[sel].dev,
                  T("Timezone", "Часовой пояс"), tz_zones[tz_sel]);
-        text_c(W / 2, 148 * S, h, C_FG);
-        y = 200 * S;
+        text(W / 2 - text_w(h) / 2, 188 * S, h, C_MUTED);
+        {
+            char b[16];
+            int pct = (prog_den > 0) ? (int)((long)prog_num * 100 / prog_den) : 0;
+            if (pct > 100) pct = 100;
+            tl_bar(160 * S, 236 * S, W - 160 * S, 276 * S, pct);
+            snprintf(b, sizeof(b), "%d%%", pct);
+            text(W - 160 * S - text_w(b), 236 * S - 22 * S, b, C_GREEN);
+            if (prog_label[0])
+                text(160 * S, 236 * S - 22 * S, prog_label, C_FG);
+        }
+        y = 330 * S;
         for (i = 0; i < nstatus; i++) {
-            text(72 * S, y, status_lines[i], C_MUTED);
+            text(160 * S, y, status_lines[i], C_MUTED);
             y += 20 * S;
-            if (y > H - 270 * S)
+            if (y > H - 160 * S)
                 break;
         }
-        {
-            char line[100];
-            if (prog_label[0])
-                snprintf(line, sizeof(line), "%s...", prog_label);
-            else
-                snprintf(line, sizeof(line), "%s", T("Installing TilOS...", "Идёт установка TilOS..."));
-            {
-                int pct = (prog_den > 0) ? (int)((long)prog_num * 100 / prog_den) : 0;
-                tl_status(line, pct);
-            }
-        }
     } else if (state == ST_OK) {
-        char l[120];
-        tl_head("9/9");
-        text_c(W / 2, 116 * S, T("Setup complete", "Установка завершена"), C_GREEN);
+        char l[130];
+        tl_chrome(T("[9/9] Complete", "[9/9] Готово"),
+                  T("ENTER - reboot now   ESC - exit to menu",
+                    "ENTER - перезагрузить   ESC - выход в меню"));
+        text(160 * S, 170 * S, T("Setup complete - TilOS installed", "Установка завершена - TilOS установлен"), C_GREEN);
         snprintf(l, sizeof(l), "%s: %s", T("Installed to", "Установлено на"), targets[sel].dev);
-        text_c(W / 2, 164 * S, l, C_FG);
+        text(160 * S, 210 * S, l, C_FG);
         snprintf(l, sizeof(l), "%s: %s", T("Timezone", "Часовой пояс"), tz_zones[tz_sel]);
-        text_c(W / 2, 192 * S, l, C_FG);
-        text_c(W / 2, 250 * S, T("A - reboot now", "A - перезагрузить"), C_GREEN);
-        text_c(W / 2, 286 * S, T("B - exit to menu", "B - выход в меню"), C_MUTED);
-        tl_status(T("Remove media and reboot.", "Уберите носитель и перезагрузитесь."), -1);
+        text(160 * S, 238 * S, l, C_FG);
+        text(160 * S, 278 * S, T("Remove installation media and reboot.", "Уберите установочный носитель и перезагрузитесь."), C_MUTED);
+        tl_btn(W / 2, H - 190 * S, T("< Reboot >", "< Перезагрузить >"), 1);
     } else if (state == ST_ERR) {
-        tl_head("!");
-        text_c(W / 2, 104 * S, T("Installation failed", "Ошибка установки"), C_RED);
-        y = 160 * S;
+        tl_chrome(T("[!] Error", "[!] Ошибка установки"),
+                  T("ESC - back to device list", "ESC - назад к выбору диска"));
+        text(160 * S, 170 * S, T("Installation failed:", "Ошибка установки:"), C_RED);
+        y = 210 * S;
         for (i = 0; i < nstatus; i++) {
-            text(72 * S, y, status_lines[i], C_FG);
+            text(160 * S, y, status_lines[i], C_FG);
             y += 20 * S;
         }
-        tl_status(T("B - back to device list", "B - назад к выбору диска"), -1);
+        tl_btn(W / 2, H - 190 * S, T("< Back >", "< Назад >"), 1);
     }
 }
 
