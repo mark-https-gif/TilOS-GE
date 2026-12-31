@@ -756,7 +756,8 @@ static int launch_game(const char *path)
 
     /* вернуть консоли текстовый режим: сообщения tilos-launch/скриптов видны */
     tilos_tty_graphics(0);
-    if (fork() == 0) {
+    pid = fork();
+    if (pid == 0) {
         int tty = open("/dev/tty1", O_RDWR);
         if (tty >= 0) {
             dup2(tty, 0); dup2(tty, 1); dup2(tty, 2);
@@ -765,7 +766,16 @@ static int launch_game(const char *path)
         execl("/bin/sh", "sh", "/usr/bin/tilos-launch", path, (char *)NULL);
         _exit(127);
     }
-    wait(&st);
+    /* Ждём ИМЕННО приложение (waitpid по pid). wait() без pid мог вернуться
+     * на завершившемся дочернем процессе звука (tilos-play), и меню
+     * перерисовывалось бы поверх ещё работающего браузера/игры. */
+    if (pid > 0) {
+        while (waitpid(pid, &st, 0) < 0) {
+            if (errno != EINTR) { st = -1; break; }
+        }
+    } else {
+        st = -1;
+    }
     /* после выхода приложения снова прячем fbcon за GUI */
     tilos_tty_noecho();
     tilos_tty_graphics(1);

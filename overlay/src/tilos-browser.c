@@ -3,7 +3,8 @@
  * Текстовый браузер на framebuffer: экранная клавиатура (геймпад/клавиатура),
  * HTTP-загрузка по TCP (DNS вручную через UDP 53, HTTPS пока не поддерживается),
  * упрощённый разбор HTML в текст с переносом строк, прокрутка.
- * Управление: D-Pad/стик — выбор, A — нажать, B — назад, START — выход.
+ * Управление: D-Pad/стик — выбор, A — нажать, B/Backspace — назад,
+ * START (геймпад) или Esc (клавиатура) — выход.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -107,8 +108,8 @@ static int next_key(void)
                 case KEY_UP: case BTN_DPAD_UP: return K_UP;
                 case KEY_DOWN: case BTN_DPAD_DOWN: return K_DOWN;
                 case KEY_ENTER: case KEY_SPACE: case BTN_SOUTH: return K_OK;
-                case KEY_ESC: case BTN_EAST: return K_BACK;
-                case BTN_START: return K_EXIT;
+                case KEY_BACKSPACE: case BTN_EAST: return K_BACK;
+                case KEY_ESC: case BTN_START: return K_EXIT;
                 default: break;
                 }
             } else if (ev.type == EV_ABS) {
@@ -365,7 +366,7 @@ static void draw_kb(void)
     rect(0, 0, W, H, C_BG);
     rect(0, 0, W, 40 * S, C_BAR);
     text(12 * S, 12 * S, "TilOS BROWSER", C_GREEN);
-    text(W - 12 * S - 12 * 9 * S, 12 * S, "START=EXIT", C_MUTED);
+    text(W - 12 * S - 14 * 9 * S, 12 * S, "ESC/START=EXIT", C_MUTED);
 
     /* строка URL */
     rect(12 * S, 52 * S, W - 24 * S, 34 * S, C_PANEL);
@@ -421,7 +422,7 @@ static void draw_page(void)
     }
     rect(0, H - 34 * S, W, 34 * S, C_BAR);
     char foot[96];
-    snprintf(foot, sizeof(foot), "UP/DOWN SCROLL   B - NEW URL   START - EXIT   %d/%d",
+    snprintf(foot, sizeof(foot), "UP/DOWN SCROLL   B - NEW URL   ESC/START - EXIT   %d/%d",
              text_scroll + 1, line_count);
     text(12 * S, H - 26 * S, foot, C_MUTED);
 }

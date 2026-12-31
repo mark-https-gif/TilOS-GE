@@ -137,6 +137,7 @@ if [ -d /usr/share/consolefonts ]; then
 fi
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-pad-daemon" "$ROOT/overlay/src/tilos-pad-daemon.c"
 gcc -O2 -static -o "$INITDIR/usr/bin/tilos-splash" "$ROOT/overlay/src/tilos-splash.c"
+gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-bootanim" "$ROOT/overlay/src/tilos-bootanim.c" -lm
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-ui" "$ROOT/overlay/src/tilos-ui.c"
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-pong" "$ROOT/overlay/src/tilos-pong.c"
 gcc -O2 -static -I "$ROOT/patches/linux/kernel" -o "$INITDIR/usr/bin/tilos-video" "$ROOT/overlay/src/tilos-video.c"
@@ -441,7 +442,11 @@ if [ -d "$INITDIR/bin" ]; then
     echo "rootfs checksums: $(wc -l < "$INITDIR/usr/share/tilos/ROOTFS.SHA256SUMS") files"
 fi
 
-(cd "$INITDIR" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "$OUT/initrd.img")
+if command -v lz4 >/dev/null 2>&1; then
+    (cd "$INITDIR" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | lz4 -l -9 > "$OUT/initrd.img")
+else
+    (cd "$INITDIR" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "$OUT/initrd.img")
+fi
 
 # ---------------------------------------------------------------- GRUB EFI (memdisk, small)
 # В memdisk НЕ зашиваем vmlinuz/initrd — только grub.cfg + тема + шрифт (~3 МБ).

@@ -698,7 +698,9 @@ static void launch_selected(void)
         execl("/bin/sh", "sh", "/usr/bin/tilos-launch", g->path, (char *)NULL);
         _exit(127);
     }
-    if (pid > 0) waitpid(pid, &st, 0);
+    if (pid > 0) {
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) ;
+    }
     tilos_tty_noecho();
     tilos_tty_graphics(1);
     drain_inputs();

@@ -14,6 +14,20 @@ mount -t tmpfs tmpfs /run 2>/dev/null
 echo 0 > /proc/sys/kernel/printk 2>/dev/null
 dmesg -n 1 2>/dev/null
 
+# анимированный экран загрузки (в фоне, рисует на /dev/fb0)
+BOOTANIM_PID=""
+if [ -e /dev/fb0 ] && [ -x /usr/bin/tilos-bootanim ]; then
+    /usr/bin/tilos-bootanim >/dev/null 2>&1 &
+    BOOTANIM_PID=$!
+fi
+stop_bootanim() {
+    if [ -n "$BOOTANIM_PID" ]; then
+        kill "$BOOTANIM_PID" 2>/dev/null
+        wait "$BOOTANIM_PID" 2>/dev/null
+        BOOTANIM_PID=""
+    fi
+}
+
 # кириллический шрифт системной консоли (для текстового установщика / консоли)
 if [ -f /usr/share/tilos/consolefont.psf.gz ] && [ -c /dev/tty0 ]; then
     if [ -c /dev/console ] || [ -c /dev/tty1 ]; then
@@ -36,11 +50,6 @@ if [ -f /mnt/games/Settings/tilos.conf ]; then
     cat /mnt/games/Settings/tilos.conf > /etc/tilos.conf 2>/dev/null
 fi
 
-# логотип на VT1 (фреймбуфер)
-if [ -e /dev/fb0 ] && [ -x /usr/bin/tilos-splash ]; then
-    /usr/bin/tilos-splash /usr/share/tilos/logo.rgb >/dev/null 2>&1
-fi
-
 # --- выбор режима загрузки через параметры ядра (пункты GRUB-меню) ---
 #   tilos.install=gui     -> графический установщик (framebuffer)
 #   tilos.install=txt     -> «рисованный» текстовый установщик (тот же fb-движок, --text)
@@ -49,6 +58,7 @@ fi
 CMDLINE="$(cat /proc/cmdline 2>/dev/null)"
 case " $CMDLINE " in
     *" tilos.install=gui "*)
+        stop_bootanim
         if [ -x /usr/bin/tilos-installer ]; then
             echo "[tilos] graphical installer" > /dev/console
             /usr/bin/tilos-installer
@@ -61,6 +71,7 @@ case " $CMDLINE " in
         ;;
     *" tilos.install="*)
         # текстовый (написанный на fb) установщик: тот же движок, скин «терминал».
+        stop_bootanim
         if [ -x /usr/bin/tilos-installer ]; then
             echo "[tilos] text (fb) installer" > /dev/console
             /usr/bin/tilos-installer --text
@@ -81,6 +92,7 @@ esac
 # recovery: консоль восстановления (до запуска GUI)
 case " $CMDLINE " in
     *" tilos.recovery "*)
+        stop_bootanim
         echo "[tilos] RECOVERY MODE - maintenance shell (type 'exit' to continue)" > /dev/console
         /bin/sh
         echo "[tilos] continue normal boot" > /dev/console
@@ -89,6 +101,7 @@ esac
 
 # демон секретных комбинаций на геймпаде:
 # Home + A, затем 3x Home — отладочная консоль (VT2); повтор — назад к логотипу (VT1)
+stop_bootanim
 if [ -x /usr/bin/tilos-pad-daemon ]; then
     /usr/bin/tilos-pad-daemon >/dev/null 2>&1 &
 fi
